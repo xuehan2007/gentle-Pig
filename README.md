@@ -15,6 +15,10 @@ Gentle Shell 中文版（GPUI 桌面端）的 Go 后端组合包：一个 `gentl
 
 `extensions/websearch-engine`、`extensions/pitui` 是依赖目录，不单独加载。`pig-mcp-adapter` 是 PiG 内置成员，保留 `mcp.json` 的 MCP 工具。
 
+## 终端版
+
+`gentle-Pig.exe` 本身就是完整 PiG：双击（或在终端里运行）直接进 TUI，`-p` 一次性问答，`--mode rpc` 给 GPUI 当后端。详细用法见 [docs/terminal.md](docs/terminal.md)。
+
 ## 使用
 
 需要 [PiG](https://github.com/Pi-in-Go/PiG) `0.9.6` 或更高。
