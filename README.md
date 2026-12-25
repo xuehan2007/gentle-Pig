@@ -65,3 +65,13 @@ pig piglet build ./gentle-Pig.yaml --format binary --out ./gentle-Pig.exe
 | GPUI 桌面端 + 两个 server + engram | 约 268 + 31 + 21 MB |
 
 工具清单（16）：read、bash、edit、write、ask_user_choice、ask_user_question、todo、gentle_ui、browser、screen、gentle_guide、gentle_design_comments、gentle_design、web_access、subagent、codemode。
+
+## 子代理角色（agents/）
+
+`agents/` 里是 10 个现成的子代理角色定义（gentle-ai-explore / gentle-ai-worker / gentle-ai-verify / jd-judge-a / jd-judge-b / review-readability / review-reliability / review-resilience / review-risk / jd-fix-agent）。用法：把 `agents/` 整个复制到
+
+```
+<数据目录>\agent\agents\
+```
+
+之后 `subagent` 工具就能按名字调用这些角色（例如 `subagent({ agent: "gentle-ai-explore", task: "..." })`）。
