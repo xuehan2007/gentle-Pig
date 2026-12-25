@@ -53,3 +53,15 @@ pig piglet build ./gentle-Pig.yaml --format binary --out ./gentle-Pig.exe
 - `gentle-Pig.yaml` 里 `extensions[].name` 必须等于目录名（PiG 校验 identity）。
 - `origins` 的 `local:` 路径不能跳出 piglet 所在目录。
 - 融合成员共享一个进程，任何一个 panic 会带走整个后端。
+
+## 固定注入与内存占用（实测，2026-12）
+
+| 项 | 数值 |
+| --- | --- |
+| 固定注入（系统提示 6,793 字符 + 16 个工具定义 13,869 字符） | 约 **5,900 token**（含 codemode，供 MCP/engram 使用） |
+| 不含 codemode（不用 MCP 时） | 约 5,570 token |
+| 再加 `AGENTS.md`（约 5.5 KB） | 实际每轮约 **7,500–8,000 token** |
+| `gentle-Pig.exe` 内存占用 | 约 **165 MB**（GOGC=20、GOMEMLIMIT=100MiB，长会话 ~200 MB） |
+| GPUI 桌面端 + 两个 server + engram | 约 268 + 31 + 21 MB |
+
+工具清单（16）：read、bash、edit、write、ask_user_choice、ask_user_question、todo、gentle_ui、browser、screen、gentle_guide、gentle_design_comments、gentle_design、web_access、subagent、codemode。
