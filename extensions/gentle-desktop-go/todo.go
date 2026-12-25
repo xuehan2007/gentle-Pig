@@ -29,8 +29,73 @@ var (
 	todoNextID = 1
 )
 
+const todoReminderAfterTurns = 4
+
+const todoReminder = "The todo plan has not been reviewed during several tool-use turns. Check whether it still matches the work performed and update tasks where needed. Do not mark work done without verification."
+
+var (
+	todoTurnsMu    sync.Mutex
+	todoTurnsSince int
+	todoReminded   bool
+)
+
+// todoToolDone resets the reminder counter whenever the todo tool runs.
+func todoToolDone() {
+	todoTurnsMu.Lock()
+	todoTurnsSince, todoReminded = 0, false
+	todoTurnsMu.Unlock()
+}
+
+// todoOtherToolDone counts one tool-use turn; after a few the model is reminded
+// once to review a plan that still has open tasks.
+func todoOtherToolDone(ctx sdk.Context) {
+	todoTurnsMu.Lock()
+	todoTurnsSince++
+	due := todoTurnsSince >= todoReminderAfterTurns && !todoReminded
+	if due {
+		todoReminded = true
+	}
+	todoTurnsMu.Unlock()
+	if !due {
+		return
+	}
+	todoMu.Lock()
+	actionable := false
+	for _, task := range todoTasks {
+		if task.Status == "pending" || task.Status == "in_progress" {
+			actionable = true
+			break
+		}
+	}
+	todoMu.Unlock()
+	if !actionable {
+		return
+	}
+	off := false
+	_ = ctx.SendMessage("gentle-todo-reminder", todoReminder, false, sdk.SendMessageOptions{TriggerTurn: &off})
+}
+
+// registerTodoEvents wires the reminder to the session's tool turns.
+func registerTodoEvents(ext *sdk.Extension) {
+	ext.OnEvent(sdk.EventToolExecutionEnd, func(ctx sdk.Context, data map[string]any) (any, error) {
+		name, _ := data["toolName"].(string)
+		if name == todoToolName {
+			todoToolDone()
+			return nil, nil
+		}
+		todoOtherToolDone(ctx)
+		return nil, nil
+	})
+	ext.OnEvent(sdk.EventAgentEnd, func(_ sdk.Context, _ map[string]any) (any, error) {
+		todoTurnsMu.Lock()
+		todoTurnsSince, todoReminded = 0, false
+		todoTurnsMu.Unlock()
+		return nil, nil
+	})
+}
+
 func registerTodoTool(ext *sdk.Extension) {
-	ext.Tool(todoToolName, "Task list: write replaces all; add appends; update changes one by id; clear empties; list shows it.",
+	ext.Tool(todoToolName, "Plan and track multi-step work. Use write to set the whole list, update to move one task, add for a new one, clear to reset, list to read it back.",
 		sdk.Schema{
 			"type":                 "object",
 			"additionalProperties": false,
@@ -141,6 +206,7 @@ func applyTodoTool(_ sdk.Context, params map[string]any) (any, error) {
 	}
 	switch action {
 	case "write":
+		todoToolDone()
 		raw, _ := params["tasks"].([]any)
 		tasks := make([]todoTask, 0, len(raw))
 		next := todoNextID
@@ -175,6 +241,7 @@ func applyTodoTool(_ sdk.Context, params map[string]any) (any, error) {
 		todoNextID = next
 		return sdk.ToolResult{Content: "Todo list written: " + todoSummaryText(todoTasks), Details: todoDetails(todoTasks)}, nil
 	case "add":
+		todoToolDone()
 		title, _ := params["title"].(string)
 		if strings.TrimSpace(title) == "" {
 			return fail("title is required")
@@ -192,6 +259,7 @@ func applyTodoTool(_ sdk.Context, params map[string]any) (any, error) {
 		todoTasks = append(todoTasks, t)
 		return sdk.ToolResult{Content: "Added #" + itoa(t.ID) + " " + t.Title + " (" + t.Status + ")", Details: todoDetails(todoTasks)}, nil
 	case "update":
+		todoToolDone()
 		var target *todoTask
 		if f, ok := params["id"].(float64); ok {
 			for i := range todoTasks {

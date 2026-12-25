@@ -104,6 +104,7 @@ func Extension() *sdk.Extension {
 	registerAskTools(ext)
 		registerQuestionTool(ext)
 		registerTodoTool(ext)
+	registerTodoEvents(ext)
 		registerGenuiTool(ext)
 		registerBrowserTool(ext)
 		registerScreenTool(ext)
