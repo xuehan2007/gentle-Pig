@@ -65,6 +65,8 @@ type choiceOption struct {
 // is omitted when an option already uses that label; typed text is never
 // mapped to an option value.
 func askUserChoice(ctx sdk.Context, params map[string]any) (any, error) {
+	activityBlocked("")
+	defer activityWorking()
 	question, _ := params["question"].(string)
 	rawOptions, _ := params["options"].([]any)
 	options := make([]choiceOption, 0, len(rawOptions))
@@ -212,6 +214,8 @@ type qAnswer struct {
 // ctx.Select per question (looped for multiSelect), the free-text row always
 // offered, and a cancel on any question cancels the whole questionnaire.
 func askUserQuestion(ctx sdk.Context, params map[string]any) (any, error) {
+	activityBlocked("")
+	defer activityWorking()
 	rawQuestions, _ := params["questions"].([]any)
 	questions := make([]qQuestion, 0, len(rawQuestions))
 	for _, raw := range rawQuestions {

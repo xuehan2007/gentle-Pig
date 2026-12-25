@@ -74,13 +74,29 @@ func Extension() *sdk.Extension {
 	})
 
 	ext.OnEvent(sdk.EventSessionStart, func(ctx sdk.Context, _ map[string]any) (any, error) {
+		activityIdle()
 		// Seed the supervision lists so the Agents panel has data at once; the
 		// lists are re-read after every agent turn too.
 		state.pushAgentsUpdate(ctx)
 		state.pushJobsUpdate(ctx)
 		return nil, nil
 	})
+	// Activity follows the turn: a prompt starts work, the first text delta is
+	// streaming, a dialog blocks it, and the end of the turn is idle again.
+	ext.OnEvent(sdk.EventMessageStart, func(_ sdk.Context, _ map[string]any) (any, error) {
+		activityWorking()
+		return nil, nil
+	})
+	ext.OnEvent(sdk.EventMessageEnd, func(_ sdk.Context, _ map[string]any) (any, error) {
+		activityStreaming()
+		return nil, nil
+	})
+	ext.OnEvent(sdk.EventToolExecutionStart, func(_ sdk.Context, _ map[string]any) (any, error) {
+		activityWorking()
+		return nil, nil
+	})
 	ext.OnEvent(sdk.EventAgentEnd, func(ctx sdk.Context, _ map[string]any) (any, error) {
+		activityIdle()
 		state.pushAgentsUpdate(ctx)
 		return nil, nil
 	})
@@ -844,10 +860,7 @@ func (s *rpcState) handleGetSnapshot(ctx sdk.Context, req request) {
 		session["todo"] = todoSection()
 	}
 	if want["activity"] || len(want) == 0 {
-		session["activity"] = map[string]any{
-			"state": "idle", "streaming": false, "phase": nil, "phaseLabel": nil,
-			"blockedLabel": nil, "agents": 0, "jobs": 0, "label": "Idle",
-		}
+		session["activity"] = activitySection()
 	}
 	if want["commands"] || len(want) == 0 {
 		session["commands"] = readCommands(ctx)
