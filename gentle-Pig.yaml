@@ -1,0 +1,27 @@
+name: gentle-Pig
+description: "Gentle Shell 中文版后端组合：GPUI 桌面 RPC（提问卡片、todo、生成式 UI、浏览器、屏幕、画布、设计评审）、lean 联网、btw 旁问、上下文命令、子代理、MCP"
+
+build:
+  extensionRealization: fused
+  outputName: gentle-Pig
+
+discovery:
+  extensions: []
+  skills: [user]
+
+extensions:
+  - name: gentle-desktop-go
+    origins: [local:./extensions/gentle-desktop-go]
+  - name: pig-web-access-lean
+    origins: [local:./extensions/pig-web-access-lean]
+    tools: [web_access]
+  - name: pig-btw-go
+    origins: [local:./extensions/pig-btw-go]
+  - name: context-info
+    origins: [local:./extensions/context-info]
+  - name: pi-subagents
+    origins: [local:./extensions/pi-subagents]
+    tools: [subagent]
+  - name: sol-pig
+    origins: [local:./extensions/sol-pig]
+  - name: pig-mcp-adapter

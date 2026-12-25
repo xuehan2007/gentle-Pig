@@ -1,0 +1,269 @@
+package gentledesktopgo
+
+import (
+	"strings"
+	"sync"
+
+	sdk "github.com/Pi-in-Go/PiG/extensions/sdk"
+)
+
+// Gentle Todo: the task list the model keeps while it works. A Go port of
+// gentle-pi's extensions/gentle-todo.ts: same tool name ("todo"), same
+// actions (write/add/update/clear/list), same statuses, and the same state
+// the app's todo island reads from get_snapshot's `todo` section.
+
+const todoToolName = "todo"
+
+var todoStatuses = []string{"pending", "in_progress", "blocked", "done", "dropped"}
+
+type todoTask struct {
+	ID     int    `json:"id"`
+	Title  string `json:"title"`
+	Status string `json:"status"`
+	Note   string `json:"note,omitempty"`
+}
+
+var (
+	todoMu     sync.Mutex
+	todoTasks  = []todoTask{}
+	todoNextID = 1
+)
+
+func registerTodoTool(ext *sdk.Extension) {
+	ext.Tool(todoToolName, "Task list: write replaces all; add appends; update changes one by id; clear empties; list shows it.",
+		sdk.Schema{
+			"type":                 "object",
+			"additionalProperties": false,
+			"required":             []string{"action"},
+			"properties": map[string]any{
+				"action": map[string]any{"type": "string", "enum": []string{"write", "add", "update", "clear", "list"}},
+				"tasks": map[string]any{
+					"type": "array",
+					"items": map[string]any{
+						"type":                 "object",
+						"additionalProperties": false,
+						"required":             []string{"title"},
+						"properties": map[string]any{
+							"id":     map[string]any{"type": "integer"},
+							"title":  map[string]any{"type": "string"},
+							"status": map[string]any{"type": "string", "enum": todoStatuses},
+							"note":   map[string]any{"type": "string"},
+						},
+					},
+				},
+				"id":     map[string]any{"type": "integer"},
+				"title":  map[string]any{"type": "string"},
+				"status": map[string]any{"type": "string", "enum": todoStatuses},
+				"note":   map[string]any{"type": "string"},
+			},
+		}, applyTodoTool)
+}
+
+func todoStatusOf(v any) string {
+	s, _ := v.(string)
+	s = strings.TrimSpace(strings.ToLower(s))
+	switch s {
+	case "", "pending":
+		return "pending"
+	case "in_progress", "in-progress", "in progress":
+		return "in_progress"
+	case "blocked":
+		return "blocked"
+	case "done", "completed":
+		return "done"
+	case "dropped":
+		return "dropped"
+	}
+	return ""
+}
+
+func todoSummaryText(tasks []todoTask) string {
+	done, inProgress, blocked, dropped := 0, 0, 0, 0
+	for _, t := range tasks {
+		switch t.Status {
+		case "done":
+			done++
+		case "in_progress":
+			inProgress++
+		case "blocked":
+			blocked++
+		case "dropped":
+			dropped++
+		}
+	}
+	total := len(tasks)
+	noun := "tasks"
+	if total == 1 {
+		noun = "task"
+	}
+	text := plural(total, noun) + " · " + plural(done, "done") + " · " + plural(inProgress, "in progress")
+	if blocked > 0 {
+		text += " · " + plural(blocked, "blocked")
+	}
+	if dropped > 0 {
+		text += " · " + plural(dropped, "dropped")
+	}
+	return text
+}
+
+func plural(n int, word string) string {
+	return strings.TrimSpace(strings.Join([]string{itoa(n), word}, " "))
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	neg := n < 0
+	if neg {
+		n = -n
+	}
+	var b [20]byte
+	i := len(b)
+	for n > 0 {
+		i--
+		b[i] = byte('0' + n%10)
+		n /= 10
+	}
+	if neg {
+		i--
+		b[i] = '-'
+	}
+	return string(b[i:])
+}
+
+func applyTodoTool(_ sdk.Context, params map[string]any) (any, error) {
+	action, _ := params["action"].(string)
+	todoMu.Lock()
+	defer todoMu.Unlock()
+	fail := func(msg string) (any, error) {
+		return sdk.ToolResult{Content: "Error: " + msg, Details: map[string]any{"error": msg}, IsError: true}, nil
+	}
+	switch action {
+	case "write":
+		raw, _ := params["tasks"].([]any)
+		tasks := make([]todoTask, 0, len(raw))
+		next := todoNextID
+		for _, r := range raw {
+			m, _ := r.(map[string]any)
+			title, _ := m["title"].(string)
+			if strings.TrimSpace(title) == "" {
+				return fail("title is required")
+			}
+			status := todoStatusOf(m["status"])
+			if status == "" {
+				return fail("unknown status (use pending, in_progress, blocked, done, dropped)")
+			}
+			note, _ := m["note"].(string)
+			if status == "blocked" && strings.TrimSpace(note) == "" {
+				return fail("blocked needs a note")
+			}
+			id := 0
+			if f, ok := m["id"].(float64); ok && f > 0 && int(f) == int(f) {
+				id = int(f)
+			}
+			if id == 0 {
+				id = next
+				next++
+			}
+			if id >= next {
+				next = id + 1
+			}
+			tasks = append(tasks, todoTask{ID: id, Title: strings.TrimSpace(title), Status: status, Note: strings.TrimSpace(note)})
+		}
+		todoTasks = tasks
+		todoNextID = next
+		return sdk.ToolResult{Content: "Todo list written: " + todoSummaryText(todoTasks), Details: todoDetails(todoTasks)}, nil
+	case "add":
+		title, _ := params["title"].(string)
+		if strings.TrimSpace(title) == "" {
+			return fail("title is required")
+		}
+		status := todoStatusOf(params["status"])
+		if status == "" {
+			return fail("unknown status")
+		}
+		note, _ := params["note"].(string)
+		if status == "blocked" && strings.TrimSpace(note) == "" {
+			return fail("blocked needs a note")
+		}
+		t := todoTask{ID: todoNextID, Title: strings.TrimSpace(title), Status: status, Note: strings.TrimSpace(note)}
+		todoNextID++
+		todoTasks = append(todoTasks, t)
+		return sdk.ToolResult{Content: "Added #" + itoa(t.ID) + " " + t.Title + " (" + t.Status + ")", Details: todoDetails(todoTasks)}, nil
+	case "update":
+		var target *todoTask
+		if f, ok := params["id"].(float64); ok {
+			for i := range todoTasks {
+				if todoTasks[i].ID == int(f) {
+					target = &todoTasks[i]
+					break
+				}
+			}
+		}
+		if target == nil {
+			return fail("no such task")
+		}
+		if params["status"] != nil {
+			status := todoStatusOf(params["status"])
+			if status == "" {
+				return fail("unknown status")
+			}
+			target.Status = status
+		}
+		if s, ok := params["title"].(string); ok && strings.TrimSpace(s) != "" {
+			target.Title = strings.TrimSpace(s)
+		}
+		if s, ok := params["note"].(string); ok {
+			target.Note = strings.TrimSpace(s)
+		}
+		if target.Status == "blocked" && target.Note == "" {
+			return fail("blocked needs a note")
+		}
+		return sdk.ToolResult{Content: "#" + itoa(target.ID) + " " + target.Title + " " + target.Status, Details: todoDetails(todoTasks)}, nil
+	case "clear":
+		n := len(todoTasks)
+		todoTasks = []todoTask{}
+		return sdk.ToolResult{Content: "Cleared " + plural(n, "tasks"), Details: todoDetails(todoTasks)}, nil
+	case "list":
+		if len(todoTasks) == 0 {
+			return sdk.ToolResult{Content: "No tasks.", Details: todoDetails(todoTasks)}, nil
+		}
+		var lines []string
+		for _, t := range todoTasks {
+			line := "[" + t.Status + "] #" + itoa(t.ID) + " " + t.Title
+			if t.Note != "" {
+				line += " — " + t.Note
+			}
+			lines = append(lines, line)
+		}
+		return sdk.ToolResult{Content: strings.Join(lines, "\n"), Details: todoDetails(todoTasks)}, nil
+	}
+	return fail("unknown action")
+}
+
+// todoDetails is the tool result details: the list itself, plus the
+// gentleTodo.tasks shape the app reads when it rebuilds the list from history.
+func todoDetails(tasks []todoTask) map[string]any {
+	return map[string]any{"tasks": tasks, "gentleTodo": map[string]any{"tasks": tasks}}
+}
+
+// todoSection is the get_snapshot `todo` section built from the tool state.
+func todoSection() map[string]any {
+	todoMu.Lock()
+	defer todoMu.Unlock()
+	items := make([]map[string]any, 0, len(todoTasks))
+	done := 0
+	for _, t := range todoTasks {
+		if t.Status == "done" {
+			done++
+		}
+		items = append(items, map[string]any{"id": t.ID, "title": t.Title, "state": t.Status, "note": t.Note})
+	}
+	return map[string]any{
+		"items":     items,
+		"progress":  map[string]any{"done": done, "total": len(todoTasks), "open": len(todoTasks) - done},
+		"current":   nil,
+		"truncated": false,
+	}
+}
