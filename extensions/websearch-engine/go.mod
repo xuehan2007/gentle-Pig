@@ -10,3 +10,6 @@ require (
 	golang.org/x/net v0.62.0
 	golang.org/x/text v0.43.0
 )
+
+require github.com/ledongthuc/pdf v0.0.0-20261209143936-5d80f2d4399e
+

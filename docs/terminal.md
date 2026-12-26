@@ -95,7 +95,7 @@ gentle-Pig.exe
 | 扩展 | 提供 |
 | --- | --- |
 | `gentle-desktop-go` | GPUI 桌面 RPC：提问卡片、todo、生成式 UI、浏览器、屏幕、画布、设计评审 |
-| `pig-web-access-lean` | `web_access` 联网搜索/抓取 |
+| `websearch-pig` | `web_access` 联网搜索/抓取 |
 | `pig-btw-go` | `/btw` 旁问 |
 | `context-info` | `/context` `/tools` `/cost` `/prompts` |
 | `pi-subagents` | `subagent` 工具 + 子代理链 |

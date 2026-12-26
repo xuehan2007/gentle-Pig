@@ -1,4 +1,4 @@
-// pig-web-access-lean: the websearch engine of @pi-in-go/pigpen-websearch
+// websearch-pig: the websearch engine of @pi-in-go/pigpen-websearch
 // (a Go port of pi-web-access) behind one small tool, `web_access`.
 //
 // The full port registers four tools whose combined schema costs about 1,100
@@ -10,7 +10,7 @@
 //
 // The engine is reused as-is (github.com/MichaelKinsy/pigpen/websearch), so
 // search, fetch, stored content and source checks behave exactly as there.
-package pigwebaccesslean
+package websearchpig
 
 import (
 	"context"
@@ -25,7 +25,7 @@ import (
 
 // Extension is the factory PiG loads.
 func Extension() *sdk.Extension {
-	e := sdk.New("pig-web-access-lean")
+	e := sdk.New("websearch-pig")
 	host := &sdkHost{}
 	rt, err := ws.NewRuntime(host)
 	if err != nil || rt == nil {

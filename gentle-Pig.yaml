@@ -12,8 +12,8 @@ discovery:
 extensions:
   - name: gentle-desktop-go
     origins: [local:./extensions/gentle-desktop-go]
-  - name: pig-web-access-lean
-    origins: [local:./extensions/pig-web-access-lean]
+  - name: websearch-pig
+    origins: [local:./extensions/websearch-pig]
     tools: [web_access]
   - name: pig-btw-go
     origins: [local:./extensions/pig-btw-go]

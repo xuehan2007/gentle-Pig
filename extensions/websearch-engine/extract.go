@@ -211,6 +211,24 @@ func ExtractContent(ctx context.Context, rawURL string, o ExtractOptions) Extrac
 			return failed(rawURL, msg)
 		}
 	}
+	if isGitHubIssuePRURL(rawURL) {
+		if on, err := sectionEnabled("githubPrIssue"); err != nil {
+			return failed(rawURL, err.Error())
+		} else if on {
+			if r, ok := extractGitHubURL(ctx, rawURL); ok {
+				return *r
+			}
+		}
+	}
+	if isGitHubRepoURL(rawURL) {
+		if on, err := sectionEnabled("githubClone"); err != nil {
+			return failed(rawURL, err.Error())
+		} else if on {
+			if r, ok := extractGitHubURL(ctx, rawURL); ok {
+				return *r
+			}
+		}
+	}
 	if feature, err := unportedFetchFeature(rawURL, o); err != nil {
 		return failed(rawURL, err.Error())
 	} else if feature != "" {
@@ -294,6 +312,26 @@ func ExtractContent(ctx context.Context, rawURL string, o ExtractOptions) Extrac
 		case "jina":
 			if r := extractWithJinaReader(ctx, rawURL, timeout, o.Lookup); r != nil {
 				return withDeclared(*r)
+			}
+		case "firecrawl":
+			if fetchProviderRequested(p) {
+				r, err := firecrawlExtract(ctx, rawURL, timeout, o)
+				if err != nil {
+					return failed(rawURL, err.Error())
+				}
+				if r != nil {
+					return withDeclared(*r)
+				}
+			}
+		case "crawl4ai":
+			if fetchProviderRequested(p) {
+				r, err := crawl4aiExtract(ctx, rawURL, o)
+				if err != nil {
+					return failed(rawURL, err.Error())
+				}
+				if r != nil {
+					return withDeclared(*r)
+				}
 			}
 		default:
 			// A hosted fetch provider the original would call here; this port has none of them.
@@ -642,10 +680,15 @@ func doHTTP(ctx context.Context, rawURL string, o ExtractOptions) httpExtracted 
 	}
 
 	if pdf != nil {
-		if _, err := readLimited(resp.Body, maxBytes, sizeErr); err != nil {
+		data, err := readLimited(resp.Body, maxBytes, sizeErr)
+		if err != nil {
 			return fail(err.Error())
 		}
-		return fail(unsupported("PDF text extraction").Error())
+		content, perr := extractPDFText(data, pdf.MaxPages)
+		if perr != nil {
+			return httpExtracted{ExtractedContent: ExtractedContent{URL: rawURL, Error: errp(perr.Error()), MimeType: "application/pdf", Status: statusPtr}}
+		}
+		return httpExtracted{ExtractedContent: ExtractedContent{URL: rawURL, Title: textTitle(content, rawURL), Content: content, MimeType: "application/pdf", Status: statusPtr}}
 	}
 
 	if strings.Contains(contentType, "application/octet-stream") || strings.Contains(contentType, "image/") ||

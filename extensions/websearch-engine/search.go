@@ -18,7 +18,7 @@ import (
 // error (a named gap in PORT.md).
 
 // ResolvedProviders is RESOLVED_SEARCH_PROVIDERS, in the original's order.
-var ResolvedProviders = []string{"openai", "brave", "parallel", "parallel-mcp", "tinyfish", "search1api", "searchinfinity", "querit", "tavily", "you", "firecrawl", "jina", "searxng", "duckduckgo", "perplexity", "gemini", "kimi", "exa", "serpdive", "kagi", "ollama", "anysearch", "xai", "mistral", "brightdata", "serpbase", "serpapi", "serper", "serply", "valyu", "bocha", "xcrawl", "baizhi"}
+var ResolvedProviders = []string{"openai", "brave", "parallel", "parallel-mcp", "tinyfish", "search1api", "searchinfinity", "querit", "tavily", "you", "firecrawl", "jina", "searxng", "duckduckgo", "perplexity", "gemini", "kimi", "exa", "serpdive", "kagi", "ollama", "anysearch", "xai", "mistral", "brightdata", "serpbase", "serpapi", "serper", "serply", "valyu", "bocha", "xcrawl", "baizhi", "keenable", "linkup"}
 
 // AllSearchProviders is ALL_SEARCH_PROVIDERS: what provider "all" fans out to. Explicit-only
 // providers (opt-in or paid) are deliberately absent.
@@ -152,6 +152,13 @@ func init() {
 		}
 		def(p.name, p.label, avail, nil)
 	}
+	// Ported extra providers override the unported placeholders above.
+	def("searxng", "SearXNG", IsSearXNGAvailable, SearchWithSearXNG)
+	def("bocha", "Bocha", IsBochaAvailable, SearchWithBocha)
+	def("jina", "Jina", IsJinaSearchAvailable, SearchWithJina)
+	def("firecrawl", "Firecrawl", IsFirecrawlAvailable, SearchWithFirecrawl)
+	def("linkup", "Linkup", IsLinkupAvailable, SearchWithLinkup)
+	def("keenable", "Keenable", IsKeenableAvailable, SearchWithKeenable)
 }
 
 // ProviderLabel is providerLabel().

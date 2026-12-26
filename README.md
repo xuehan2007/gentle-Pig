@@ -7,7 +7,7 @@ Gentle Shell 中文版（GPUI 桌面端）的 Go 后端组合包：一个 `gentl
 | 成员 | 作用 |
 | --- | --- |
 | `gentle-desktop-go` | GPUI 桌面 RPC：`ask_user_choice`/`ask_user_question`/`todo`/`gentle_ui`/`browser`/`screen`/`gentle_guide`/`gentle_design`/`gentle_design_comments`，**40 个 desktop 方法**（含 `save_profile`、`get_usage_stats`、voice/auth/credentials 等）、3 个事件；`apply_profile` 目前返回 `profile_unavailable`（占位） |
-| `pig-web-access-lean` | `web_access` 一个工具（search/check/fetch），引擎在 `extensions/websearch-engine` |
+| `websearch-pig` | `web_access` 一个工具（search/check/fetch），引擎在 `extensions/websearch-engine` |
 | `pig-btw-go` | `/btw`、`/btw:new`、`/btw:clear`、`/btw:inject`、`/btw:copy` |
 | `context-info` | `/context`、`/tools`、`/cost`、`/prompts`（pigpen 上游组件） |
 | `pi-subagents` | `subagent` 工具 + `/run-chain`、`/subagents-fleet`（pigpen 0.5.0 lean 版；新增后台子代理循环刹车、失败回退模型、frontmatter `fallbackModels` 与 `profile-fallbacks.json` 活动 profile 回退） |
@@ -124,3 +124,11 @@ pig piglet build ./gentle-Pig.yaml --format binary --out ./gentle-Pig.exe
 - 本目录 `tools/ok-use/` 是按需包装脚本（`ok-use.sh` / `ok-use.cmd` / `ok_use_call.py`），`docs/ok-use.md` 是给 agent 的技能说明；
 - 管理员权限（可选）：UAC 关闭后运行 `ok-use install-task --port 8791 --idle-timeout 1800 --at-logon` 注册高权限计划任务，包装脚本里的 `connect()` 会自动走 elevated server；**安全提示**：full admin 下任何同用户进程都可以借它提权，不要同时开 `--auto-approve yes`。
 - 如果想让 PiG 直接暴露 `mcp__ok_use__*` 工具，在 `mcp.json` 加 `ok-use` 条目并把 `enabled` 设为 true（`exposure: "codemode"`，只占一行 namespace，不每轮注入工具 schema）。
+
+## websearch-pig
+
+`extensions/websearch-pig` 把 `extensions/websearch-engine`（pi-web-access 的 Go 移植基础 + 本仓库扩展）收成一个 `web_access` 工具，`input` 可以是查询、URL、本地 PDF 路径、claim、responseId 或 JSON 参数。
+
+- 搜索：`brave`、`tavily`、`perplexity`、`exa`、`duckduckgo`、`serpdive`、`kagi`，以及本次从 pi-web-access v0.49 移植的 `searxng`、`bocha`、`jina`、`firecrawl`、`linkup`、`keenable`（配置键沿用原版，如 `searxngBaseUrl`、`bochaApiKey`、`jinaApiKey`、`firecrawlBaseUrl`、`linkupApiKey`、`keenableApiKey`；也支持对应环境变量）。
+- 抓取：直接 HTTP + 可读正文提取、Jina Reader 无 key 兜底、PDF 文本提取（本地 `github.com/ledongthuc/pdf`，按 `pdf.maxPages` 截断）、GitHub 仓库/README/文件/Tree/Issue/PR 提取（REST API，读 `GITHUB_TOKEN`/`GH_TOKEN` 提升限额）、Firecrawl 与 Crawl4AI 抓取（配置 base URL 后走 `fetchRouting`）。
+- 仍由原版 Pi npm 扩展负责、Go 融合包暂未移植的能力：Gemini/OpenAI/xAI/Perplexity 等模型侧搜索与网页/视频分析、Chrome cookie 读取、YouTube 视频分析、Dsh/Playwright 式浏览器渲染、RSC/Defuddle 兜底、Datalab/Gemini PDF 布局解析。需要这些时在 PiG 里直接装 `npm:pi-web-access` 或 `websearch-pig` 单独使用。
