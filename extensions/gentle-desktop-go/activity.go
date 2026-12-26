@@ -55,9 +55,17 @@ func activitySection() map[string]any {
 		blockedLabel = activity.blockedText
 		phaseLabels = activity.blockedText
 	}
+	agents := 0
+	if sc := subagentSidecarFor(); sc != nil {
+		for _, run := range sc.Runs {
+			if status, _ := sidecarRunStatus(run); status == "running" || status == "queued" {
+				agents++
+			}
+		}
+	}
 	return map[string]any{
 		"state": activity.state, "streaming": activity.streaming,
 		"phase": nil, "phaseLabel": phaseLabels, "blockedLabel": blockedLabel,
-		"agents": 0, "jobs": 0, "label": label,
+		"agents": agents, "jobs": 0, "label": label,
 	}
 }

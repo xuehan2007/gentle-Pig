@@ -1,6 +1,8 @@
 package gentledesktopgo
 
 import (
+	"encoding/json"
+	"os"
 	"strings"
 	"sync"
 
@@ -126,8 +128,20 @@ func registerTodoEvents(ext *sdk.Extension, state *rpcState) {
 }
 
 func registerTodoTool(ext *sdk.Extension) {
-	ext.Tool(todoToolName, "Plan and track multi-step work. write=set whole list, update=move one task, add=new task, clear=reset, list=read back.",
-		sdk.Schema{
+	ext.RegisterTool(sdk.ToolDefinition{
+		Name:          todoToolName,
+		Label:         "Todo",
+		Description:   "Plan and track multi-step work. write=set whole list, update=move one task, add=new task, clear=reset, list=read back.",
+		PromptSnippet: "Track multi-step work; rewrite the whole list as the plan changes",
+		PromptGuidelines: []string{
+			"Use todo only for large tracked work or when the user asks for one; small tasks need none.",
+			"Mark a task in_progress before starting it and done right after finishing it; keep exactly one task in_progress.",
+			"Prefer write with the complete list whenever the plan changes; keep ids of tasks that already exist.",
+			"Never mark a task done while tests fail or the work is partial; add a task for the blocker instead.",
+			"Mark a task blocked with a note naming what it waits for only when that is outside the list; a prerequisite in the list is ordering, so keep the task pending.",
+			"When the plan changes, mark tasks it made obsolete dropped, never done; dropped tasks no longer count as open.",
+		},
+		Parameters: sdk.Schema{
 			"type":                 "object",
 			"additionalProperties": false,
 			"required":             []string{"action"},
@@ -152,7 +166,9 @@ func registerTodoTool(ext *sdk.Extension) {
 				"status": map[string]any{"type": "string", "enum": todoStatuses},
 				"note":   map[string]any{"type": "string"},
 			},
-		}, applyTodoTool)
+		},
+		Execute: applyTodoTool,
+	})
 }
 
 func todoStatusOf(v any) string {
@@ -389,4 +405,97 @@ func todoSectionIfAny() (map[string]any, bool) {
 		return nil, false
 	}
 	return todoSection(), true
+}
+
+
+// replayTodoFromSessionFile restores the last todo list from the session JSONL
+// on session start/resume, like gentle-pi's replayTodo. A finished list is
+// history and starts empty.
+func replayTodoFromSessionFile() {
+	path := sessionFilePath()
+	if path == "" {
+		return
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	var lastTasks []todoTask
+	var scan func(v any)
+	scan = func(v any) {
+		switch x := v.(type) {
+		case map[string]any:
+			if g, ok := x["gentleTodo"].(map[string]any); ok {
+				if arr, ok := g["tasks"].([]any); ok {
+					var tasks []todoTask
+					for _, raw := range arr {
+						m, _ := raw.(map[string]any)
+						if m == nil {
+							continue
+						}
+						title, _ := m["title"].(string)
+						status := todoStatusOf(m["status"])
+						if strings.TrimSpace(title) == "" || status == "" {
+							continue
+						}
+						id := 0
+						if f, ok := m["id"].(float64); ok {
+							id = int(f)
+						}
+						note, _ := m["note"].(string)
+						tasks = append(tasks, todoTask{ID: id, Title: strings.TrimSpace(title), Status: status, Note: strings.TrimSpace(note)})
+					}
+					lastTasks = tasks
+				}
+			}
+			for _, child := range x {
+				scan(child)
+			}
+		case []any:
+			for _, child := range x {
+				scan(child)
+			}
+		}
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		var v any
+		if json.Unmarshal([]byte(line), &v) == nil {
+			scan(v)
+		}
+	}
+	if len(lastTasks) == 0 {
+		return
+	}
+	open := 0
+	maxID := 0
+	for _, task := range lastTasks {
+		if task.Status != "done" && task.Status != "dropped" {
+			open++
+		}
+		if task.ID > maxID {
+			maxID = task.ID
+		}
+	}
+	todoMu.Lock()
+	defer todoMu.Unlock()
+	if open == 0 {
+		todoTasks = []todoTask{}
+		todoClearNextTurn = false
+		return
+	}
+	for i := range lastTasks {
+		if lastTasks[i].ID == 0 {
+			maxID++
+			lastTasks[i].ID = maxID
+		}
+	}
+	todoTasks = lastTasks
+	if maxID+1 > todoNextID || todoNextID == 1 {
+		todoNextID = maxID + 1
+	}
+	todoClearNextTurn = false
 }

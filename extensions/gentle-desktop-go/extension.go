@@ -57,6 +57,8 @@ type event struct {
 }
 
 // Extension is the factory PiG loads.
+var fdAgentsUnsub func()
+
 func Extension() *sdk.Extension {
 	ext := sdk.New("gentle-desktop-go")
 	state := &rpcState{}
@@ -77,27 +79,47 @@ func Extension() *sdk.Extension {
 		activityIdle()
 		// Seed the supervision lists so the Agents panel has data at once; the
 		// lists are re-read after every agent turn too.
+		replayTodoFromSessionFile()
+		if fdAgentsUnsub != nil {
+			fdAgentsUnsub()
+		}
+		fdAgentsUnsub, _ = ctx.Events().On("pi-subagents:changed", func(c sdk.Context, _ any) error {
+			state.pushAgentsUpdate(c)
+			return nil
+		})
 		state.pushAgentsUpdate(ctx)
 		state.pushJobsUpdate(ctx)
+		state.pushSessionSnapshot(ctx, map[string]any{"activity": activitySection(), "context": contextSection(ctx)})
 		return nil, nil
 	})
 	// Activity follows the turn: a prompt starts work, the first text delta is
 	// streaming, a dialog blocks it, and the end of the turn is idle again.
-	ext.OnEvent(sdk.EventMessageStart, func(_ sdk.Context, _ map[string]any) (any, error) {
+	ext.OnEvent(sdk.EventMessageStart, func(ctx sdk.Context, _ map[string]any) (any, error) {
 		activityWorking()
+		state.pushSessionSnapshot(ctx, map[string]any{"activity": activitySection()})
 		return nil, nil
 	})
-	ext.OnEvent(sdk.EventMessageEnd, func(_ sdk.Context, _ map[string]any) (any, error) {
+	ext.OnEvent(sdk.EventMessageEnd, func(ctx sdk.Context, _ map[string]any) (any, error) {
 		activityStreaming()
+		state.pushSessionSnapshot(ctx, map[string]any{"activity": activitySection()})
 		return nil, nil
 	})
-	ext.OnEvent(sdk.EventToolExecutionStart, func(_ sdk.Context, _ map[string]any) (any, error) {
+	ext.OnEvent(sdk.EventToolExecutionStart, func(ctx sdk.Context, _ map[string]any) (any, error) {
 		activityWorking()
+		state.pushSessionSnapshot(ctx, map[string]any{"activity": activitySection()})
+		return nil, nil
+	})
+	ext.OnEvent(sdk.EventToolExecutionEnd, func(ctx sdk.Context, data map[string]any) (any, error) {
+		if name, _ := data["toolName"].(string); name == "subagent" || strings.HasPrefix(name, "subagent_") {
+			state.pushAgentsUpdate(ctx)
+			state.pushSessionSnapshot(ctx, map[string]any{"todo": todoSection(), "activity": activitySection()})
+		}
 		return nil, nil
 	})
 	ext.OnEvent(sdk.EventAgentEnd, func(ctx sdk.Context, _ map[string]any) (any, error) {
 		activityIdle()
 		state.pushAgentsUpdate(ctx)
+		state.pushSessionSnapshot(ctx, map[string]any{"activity": activitySection()})
 		return nil, nil
 	})
 
@@ -865,6 +887,13 @@ func (s *rpcState) pushSessionSnapshot(ctx sdk.Context, sections map[string]any)
 	s.emitEvent(ctx, "session_snapshot", map[string]any{"sections": sections})
 }
 
+func contextSection(ctx sdk.Context) any {
+	if u, err := ctx.GetContextUsage(); err == nil && u != nil {
+		return map[string]any{"percent": u.Percent, "tokens": u.Tokens, "window": u.ContextWindow}
+	}
+	return nil
+}
+
 // ── snapshot ─────────────────────────────────────────────────────────────────
 
 func (s *rpcState) handleGetSnapshot(ctx sdk.Context, req request) {
@@ -1268,6 +1297,11 @@ func (s *rpcState) handleCancelSubagent(ctx sdk.Context, req request) {
 		s.bridgeFail(ctx, req, a, "not_found", "No subagent with that id in this session")
 		return
 	}
+	if run, ok := findSidecarRun(p.ID); ok {
+		_ = ctx.Events().Emit("pi-subagents:control", map[string]any{"op": "cancel", "id": p.ID})
+		s.ok(ctx, req.RequestID, map[string]any{"agent": projectSidecarRun(run), "requested": true, "changed": false})
+		return
+	}
 	if st := findStoredTask(p.ID); st != nil {
 		s.fail(ctx, req.RequestID, "agents_unavailable", "The subagent owner is unavailable for this session")
 		return
@@ -1414,6 +1448,7 @@ func (s *rpcState) handleGetChanges(ctx sdk.Context, req request) {
 		label = "unknown"
 	}
 	root := map[string]any{"id": "root-1", "label": label}
+	numstat := gitNumstat(cwd)
 	files := []map[string]any{}
 	entries := strings.Split(out, "\x00")
 	for i := 0; i < len(entries); i++ {
@@ -1431,9 +1466,18 @@ func (s *rpcState) handleGetChanges(ctx sdk.Context, req request) {
 			finishChanges(s, ctx, req, root, files, true)
 			return
 		}
+		added, deleted := 0, 0
+		if n, ok := numstat[path]; ok {
+			added, deleted = n[0], n[1]
+		}
+		if code == "?" {
+			if data, err := os.ReadFile(filepath.Join(cwd, path)); err == nil {
+				added = strings.Count(string(data), "\n")
+			}
+		}
 		files = append(files, map[string]any{
 			"root": "root-1", "path": path, "status": changeStatus(code),
-			"added": 0, "deleted": 0,
+			"added": added, "deleted": deleted,
 		})
 	}
 	finishChanges(s, ctx, req, root, files, false)
@@ -1572,10 +1616,17 @@ func (s *rpcState) handleListAgentDefinitions(ctx sdk.Context, req request) {
 				continue
 			}
 			name := strings.TrimSuffix(e.Name(), ".md")
-			agents = append(agents, map[string]any{
-				"name": name, "description": "", "scope": d.scope, "source": d.source,
+			fm := readAgentFrontmatter(filepath.Join(d.dir, e.Name()))
+			desc := fmt.Sprint(fm["description"])
+			entry := map[string]any{
+				"name": name, "description": desc, "scope": d.scope, "source": d.source,
 				"model": nil, "thinking": nil, "mode": nil, "tools": []any{}, "toolsTruncated": false,
-			})
+			}
+			if v, ok := fm["model"]; ok { entry["model"] = v }
+			if v, ok := fm["thinking"]; ok { entry["thinking"] = v }
+			if v, ok := fm["mode"]; ok { entry["mode"] = v }
+			if v, ok := fm["tools"]; ok { entry["tools"] = v }
+			agents = append(agents, entry)
 		}
 	}
 	sort.SliceStable(agents, func(i, j int) bool {

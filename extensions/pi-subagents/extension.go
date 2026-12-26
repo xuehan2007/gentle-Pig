@@ -102,6 +102,8 @@ func manageOutcome(r manageResult) (any, error) {
 	return explicitOK{Content: r.text, Details: map[string]any{"mode": "management", "results": []any{}}}, nil
 }
 
+var controlUnsubscribe func()
+
 // Extension returns the subagents extension.
 func Extension() *sdk.Extension {
 	e := sdk.New(extensionID)
@@ -197,7 +199,23 @@ func Extension() *sdk.Extension {
 		// exited, a run that had not finished paused — and from here every transition is written back to it.
 		fleet.restore(dir, id)
 		fleet.bindPersist(dir, id)
-		fleet.setSink(func(rows []string) { _ = ctx.SetWidget(asyncWidget, rows) })
+		fleet.setSink(func(rows []string) {
+			_ = ctx.SetWidget(asyncWidget, rows)
+			_ = ctx.SetWidget("gentle-agents", []string{activityJSONFromRuns(fleet.snapshot(), fleetNow())})
+			_ = ctx.Events().Emit("pi-subagents:changed", map[string]any{})
+		})
+		if controlUnsubscribe != nil {
+			controlUnsubscribe()
+		}
+		controlUnsubscribe, _ = ctx.Events().On("pi-subagents:control", func(c sdk.Context, data any) error {
+			m, _ := data.(map[string]any)
+			op, _ := m["op"].(string)
+			id, _ := m["id"].(string)
+			if controlRun(id, op) {
+				_ = c.Events().Emit("pi-subagents:changed", map[string]any{})
+			}
+			return nil
+		})
 		return nil, nil
 	})
 	e.OnEvent(sdk.EventSessionShutdown, func(ctx sdk.Context, _ map[string]any) (any, error) {
@@ -213,8 +231,13 @@ func Extension() *sdk.Extension {
 		setBridgeEmitter(nil)    // a child's push arriving now is refused, never emitted into a dead session's bus
 		releaseBridgeListeners() // the pair this session bound at start
 		closeInspectTempFiles()  // the inspect snapshots' blocking handles close, then the copies are removed
+		if controlUnsubscribe != nil {
+			controlUnsubscribe()
+			controlUnsubscribe = nil
+		}
 		fleet.setSink(nil)
 		_ = ctx.SetWidget(asyncWidget, nil)
+		_ = ctx.SetWidget("gentle-agents", nil)
 		return nil, nil
 	})
 	for _, hook := range extensionHooks {

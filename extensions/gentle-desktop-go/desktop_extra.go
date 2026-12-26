@@ -292,30 +292,35 @@ func (s *rpcState) handleGetDesignCanvas(ctx sdk.Context, req request) {
 
 // ── pi-subagents sidecar (for the Agents panel) ─────────────────────────────
 
+type subagentSidecarStep struct {
+	Agent      string `json:"agent"`
+	Task       string `json:"task"`
+	State      string `json:"state"`
+	StartedAt  string `json:"startedAt"`
+	EndedAt    string `json:"endedAt"`
+	Output     string `json:"output"`
+	Err        string `json:"error"`
+	Session    string `json:"session"`
+	SessionID  string `json:"sessionId"`
+	SessionDir string `json:"sessionDir"`
+}
+
+type subagentSidecarRun struct {
+	ID        string                `json:"id"`
+	Mode      string                `json:"mode"`
+	Name      string                `json:"name"`
+	Task      string                `json:"task"`
+	StartedAt string                `json:"startedAt"`
+	EndedAt   string                `json:"endedAt"`
+	Steps     []subagentSidecarStep `json:"steps"`
+}
+
 // subagentSidecar is pi-subagents' `<sessionDir>/<sessionId>.subagents.json`.
 type subagentSidecar struct {
-	Version int `json:"version"`
-	Session string `json:"session"`
-	Runs    []struct {
-		ID        string `json:"id"`
-		Mode      string `json:"mode"`
-		Name      string `json:"name"`
-		Task      string `json:"task"`
-		StartedAt string `json:"startedAt"`
-		EndedAt   string `json:"endedAt"`
-		Steps     []struct {
-			Agent    string `json:"agent"`
-			Task     string `json:"task"`
-			State    string `json:"state"`
-			StartedAt string `json:"startedAt"`
-			EndedAt   string `json:"endedAt"`
-			Output    string `json:"output"`
-			Err       string `json:"error"`
-			Session   string `json:"session"`
-			SessionID string `json:"sessionId"`
-			SessionDir string `json:"sessionDir"`
-		} `json:"steps"`
-	} `json:"runs"`
+	Version int                  `json:"version"`
+	Session string               `json:"session"`
+	Next    int                  `json:"next"`
+	Runs    []subagentSidecarRun `json:"runs"`
 }
 
 // subagentSidecarFor finds the sidecar of the session this process runs: the
@@ -368,54 +373,90 @@ func msOf(iso string) uint64 {
 	return uint64(t.UnixMilli())
 }
 
+func sidecarRunStatus(run subagentSidecarRun) (string, string) {
+	anyRunning, anyQueued := false, false
+	last := ""
+	for _, st := range run.Steps {
+		last = st.State
+		switch st.State {
+		case "running":
+			anyRunning = true
+		case "queued":
+			anyQueued = true
+		}
+	}
+	if anyRunning {
+		return "running", "running"
+	}
+	if anyQueued {
+		return "queued", "queued"
+	}
+	switch last {
+	case "complete":
+		return "completed", "completed"
+	case "failed":
+		return "failed", "failed"
+	case "stopped", "paused":
+		return "cancelled", "cancelled"
+	case "running":
+		return "running", "running"
+	case "queued":
+		return "queued", "queued"
+	default:
+		return "queued", "queued"
+	}
+}
+
+// projectSidecarRun projects one sidecar run into the DesktopAgent wire shape.
+func projectSidecarRun(run subagentSidecarRun) map[string]any {
+	agent := run.Name
+	var model string
+	var turns, toolCalls int
+	var lastStepOutput string
+	var lastErr string
+	if len(run.Steps) > 0 {
+		st := run.Steps[len(run.Steps)-1]
+		if agent == "" {
+			agent = st.Agent
+		}
+		lastStepOutput = st.Output
+		lastErr = st.Err
+		if p := childSessionPath(st.Session, st.SessionDir, st.SessionID, parentSessionDir()); p != "" {
+			if m, tn, tc, _ := childStats(p); tn > 0 || m != "" {
+				model, turns, toolCalls = m, tn, tc
+			}
+		}
+	}
+	if agent == "" {
+		agent = "subagent"
+	}
+	_ = lastStepOutput
+	status, lastStep := sidecarRunStatus(run)
+	usage := map[string]any{"total": 0, "cost": 0.0}
+	if len(run.Steps) > 0 {
+		st := run.Steps[len(run.Steps)-1]
+		if p := childSessionPath(st.Session, st.SessionDir, st.SessionID, parentSessionDir()); p != "" {
+			if m, tn, tc, u := childStats(p); tn > 0 || m != "" {
+				model, turns, toolCalls, usage = m, tn, tc, u
+			}
+		}
+	}
+	entry := map[string]any{
+		"id": run.ID, "agent": agent, "status": status, "lastStep": lastStep, "usage": usage,
+		"model": nilIfEmpty(model), "turns": nilIfZero(turns), "toolCalls": nilIfZero(toolCalls),
+	}
+	if lastErr != "" {
+		entry["error"] = lastErr
+	}
+	return entry
+}
+
 // agentsFromSidecar projects the sidecar's runs into the DesktopAgent wire
 // shape GPUI's Agents panel draws.
 func agentsFromSidecar(sc *subagentSidecar) []map[string]any {
 	out := []map[string]any{}
 	for _, run := range sc.Runs {
-		agent := run.Name
-		if agent == "" && len(run.Steps) > 0 {
-			agent = run.Steps[len(run.Steps)-1].Agent
-		}
-		status := "running"
-		ended := msOf(run.EndedAt)
-		lastStep := "running"
-		if ended > 0 {
-			status = "completed"
-			lastStep = "completed"
-			if len(run.Steps) > 0 && run.Steps[len(run.Steps)-1].Err != "" {
-				status = "failed"
-				lastStep = "failed"
-			}
-		}
-		var model string
-		var turns, toolCalls int
-		usage := map[string]any{"total": 0, "cost": 0.0}
-		if len(run.Steps) > 0 {
-			st := run.Steps[len(run.Steps)-1]
-			if p := childSessionPath(st.Session, st.SessionDir, st.SessionID, parentSessionDir()); p != "" {
-				if m, tn, tc, u := childStats(p); tn > 0 || m != "" {
-					model, turns, toolCalls, usage = m, tn, tc, u
-				}
-			}
-		}
-		entry := map[string]any{
-			"id":        run.ID,
-			"agent":     agent,
-			"status":    status,
-			"lastStep":  lastStep,
-			"usage":     usage,
-			"model":     nilIfEmpty(model),
-			"turns":     nilIfZero(turns),
-			"toolCalls": nilIfZero(toolCalls),
-		}
-		if started := msOf(run.StartedAt); started > 0 {
-			entry["startedAt"] = started
-		}
-		if ended > 0 {
-			entry["endedAt"] = ended
-		}
-		out = append(out, entry)
+		out = append(out, projectSidecarRun(run))
 	}
 	return out
 }
@@ -441,7 +482,136 @@ func mergeSidecarAgents(base []map[string]any) []map[string]any {
 	return base
 }
 
-// agentThreadFromSidecar reads one run's steps as the thread GPUI shows.
+// threadItemFromContent extracts text from a tool result content field.
+func threadTextFromRaw(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	var blocks []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(raw, &blocks) == nil {
+		var b strings.Builder
+		for _, bl := range blocks {
+			if bl.Type == "text" && bl.Text != "" {
+				if b.Len() > 0 {
+					b.WriteString("\n")
+				}
+				b.WriteString(bl.Text)
+			}
+		}
+		return b.String()
+	}
+	return ""
+}
+
+// childThreadItems reads a child session JSONL and projects its messages into
+// the text/thinking/tool thread items GPUI's Activity tab displays.
+func childThreadItems(path string) ([]map[string]any, int64) {
+	if path == "" {
+		return nil, 0
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		return nil, 0
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, 0
+	}
+	var items []map[string]any
+	toolIdx := map[string]int{}
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		var rec struct {
+			Message *struct {
+				Role       string          `json:"role"`
+				Content    json.RawMessage `json:"content"`
+				ToolCallID string          `json:"toolCallId"`
+				ToolName   string          `json:"toolName"`
+				IsError    bool            `json:"isError"`
+			} `json:"message"`
+		}
+		if json.Unmarshal([]byte(line), &rec) != nil || rec.Message == nil {
+			continue
+		}
+		msg := rec.Message
+		var blocks []struct {
+			Type      string          `json:"type"`
+			Text      string          `json:"text"`
+			Thinking  string          `json:"thinking"`
+			ID        string          `json:"id"`
+			Name      string          `json:"name"`
+			Arguments json.RawMessage `json:"arguments"`
+			Content   json.RawMessage `json:"content"`
+		}
+		var strContent string
+		if len(msg.Content) > 0 {
+			if msg.Content[0] == '"' {
+				_ = json.Unmarshal(msg.Content, &strContent)
+			} else {
+				_ = json.Unmarshal(msg.Content, &blocks)
+			}
+		}
+		switch msg.Role {
+		case "assistant":
+			for _, b := range blocks {
+				switch b.Type {
+				case "text":
+					if strings.TrimSpace(b.Text) != "" {
+						items = append(items, map[string]any{"kind": "text", "text": b.Text})
+					}
+				case "thinking":
+					if strings.TrimSpace(b.Thinking) != "" {
+						items = append(items, map[string]any{"kind": "thinking", "text": b.Thinking})
+					}
+				case "toolCall":
+					args := "{}"
+					if len(b.Arguments) > 0 {
+						args = string(b.Arguments)
+					}
+					idx := len(items)
+					toolIdx[b.ID] = idx
+					items = append(items, map[string]any{
+						"kind": "tool", "name": b.Name, "args": args, "running": true, "isError": false, "output": nil,
+					})
+				}
+			}
+		case "toolResult", "tool":
+			out := threadTextFromRaw(msg.Content)
+			if out == "" && len(blocks) > 0 {
+				for _, b := range blocks {
+					if b.Text != "" {
+						out += b.Text
+					}
+				}
+			}
+			idx, ok := toolIdx[msg.ToolCallID]
+			if !ok {
+				items = append(items, map[string]any{"kind": "note", "text": out})
+				continue
+			}
+			items[idx]["running"] = false
+			items[idx]["isError"] = msg.IsError
+			items[idx]["output"] = out
+		}
+	}
+	if len(items) > 40 {
+		items = items[len(items)-40:]
+	}
+	return items, st.Size()
+}
+
+// agentThreadFromSidecar reads one run's child transcript as the thread GPUI
+// shows; a run without a child session falls back to its step outputs.
 func agentThreadFromSidecar(id string) (map[string]any, bool) {
 	sc := subagentSidecarFor()
 	if sc == nil {
@@ -451,20 +621,47 @@ func agentThreadFromSidecar(id string) (map[string]any, bool) {
 		if run.ID != id {
 			continue
 		}
-		items := []map[string]any{}
-		for _, step := range run.Steps {
-			text := step.Output
-			if text == "" {
-				text = step.Err
+		var items []map[string]any
+		var version int64 = 1
+		for i := len(run.Steps) - 1; i >= 0; i-- {
+			st := run.Steps[i]
+			p := childSessionPath(st.Session, st.SessionDir, st.SessionID, parentSessionDir())
+			if its, sz := childThreadItems(p); len(its) > 0 {
+				items = its
+				if sz > 0 {
+					version = sz
+				}
+				break
 			}
-			items = append(items, map[string]any{
-				"kind": "text",
-				"text": text,
-			})
 		}
-		return map[string]any{"id": id, "version": 1, "items": items, "dropped": 0, "truncated": false}, true
+		if len(items) == 0 {
+			for _, step := range run.Steps {
+				text := step.Output
+				if text == "" {
+					text = step.Err
+				}
+				if text != "" {
+					items = append(items, map[string]any{"kind": "text", "text": text})
+					version += int64(len(text))
+				}
+			}
+		}
+		return map[string]any{"id": id, "version": uint64(version), "items": items, "dropped": 0, "truncated": false}, true
 	}
 	return nil, false
+}
+
+func findSidecarRun(id string) (subagentSidecarRun, bool) {
+	sc := subagentSidecarFor()
+	if sc == nil {
+		return subagentSidecarRun{}, false
+	}
+	for _, run := range sc.Runs {
+		if run.ID == id {
+			return run, true
+		}
+	}
+	return subagentSidecarRun{}, false
 }
 
 // ── agents_update / jobs_update events ──────────────────────────────────────
