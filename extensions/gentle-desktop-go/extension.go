@@ -184,6 +184,17 @@ func (s *rpcState) methods() []string {
 		"set_background_subagents",
 		"get_update_status",
 		"get_design_canvas",
+		// credentials
+		"get_auth_status",
+		"reload_credentials",
+		// profile binding
+		"clear_profile_binding",
+		// voice dictation
+		"voice_status",
+		"voice_install",
+		"voice_start",
+		"voice_stop",
+		"voice_cancel",
 	}
 }
 
@@ -213,6 +224,16 @@ func (s *rpcState) handle(ctx sdk.Context, req request) {
 		s.handleSetReviewMode(ctx, req)
 	case "get_profile_binding":
 		s.ok(ctx, req.RequestID, map[string]any{"kind": "follow", "profile": nil, "origin": nil})
+	case "clear_profile_binding":
+		s.handleClearProfileBinding(ctx, req)
+	case "get_auth_status":
+		s.handleGetAuthStatus(ctx, req)
+	case "reload_credentials":
+		s.handleReloadCredentials(ctx, req)
+	case "voice_status":
+		s.handleVoiceStatus(ctx, req)
+	case "voice_install", "voice_start", "voice_stop", "voice_cancel":
+		s.handleVoiceAction(ctx, req)
 	case "get_background_subagents":
 		s.handleGetBackgroundSubagents(ctx, req)
 	case "set_background_subagents":
