@@ -231,7 +231,7 @@ func (s *rpcState) methods() []string {
 }
 
 func (s *rpcState) events() []string {
-	return []string{"session_snapshot", "agents_update", "jobs_update", "permission_mode_changed", "profile_applied"}
+	return []string{"session_snapshot", "agents_update", "jobs_update", "permission_mode_changed", "profile_applied", "review_mode_changed", "profile_binding_changed"}
 }
 
 func (s *rpcState) handle(ctx sdk.Context, req request) {
@@ -633,6 +633,7 @@ func (s *rpcState) handleSetReviewMode(ctx sdk.Context, req request) {
 		"scope":   p.Scope,
 		"mode":    reviewWire(after),
 	})
+	s.emitEvent(ctx, "review_mode_changed", map[string]any{"mode": reviewWire(after), "previous_mode": wire})
 }
 
 func onOff(v bool) string {

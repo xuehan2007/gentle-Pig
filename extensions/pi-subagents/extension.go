@@ -139,6 +139,30 @@ func Extension() *sdk.Extension {
 		Execute: executeLeanSubagent,
 	})
 
+	e.RegisterTool(sdk.ToolDefinition{
+		Name:          "subagent_run",
+		Label:         "Subagent run",
+		Description:   "Delegate a task to a named subagent. Compatibility alias of subagent({agent, task}).",
+		PromptSnippet: promptSnippet,
+		Parameters: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"agent":      map[string]any{"type": "string"},
+				"task":       map[string]any{"type": "string"},
+				"async":      map[string]any{"type": "boolean"},
+				"model":      map[string]any{"type": "string"},
+				"thinking":   map[string]any{"type": "string"},
+				"timeoutMs":  map[string]any{"type": "integer"},
+				"output":     map[string]any{"type": "string"},
+				"cwd":        map[string]any{"type": "string"},
+				"context":    map[string]any{"type": "string"},
+				"label":      map[string]any{"type": "string"},
+				"mode":       map[string]any{"type": "string"},
+			},
+		},
+		Execute: executeLeanSubagent,
+	})
+
 	e.Command("run-chain", "Run a .chain.md chain: /run-chain <chain> <task> (Go port addition)", runChainCommand)
 	e.Command("subagents-fleet", "Show the subagent fleet inspector (Go port: the original's SubagentFleetComponent; its text view without a UI): /subagents-fleet", fleetCommand)
 

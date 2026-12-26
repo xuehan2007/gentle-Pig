@@ -155,11 +155,13 @@ func (s *rpcState) handleClearProfileBinding(ctx sdk.Context, req request) {
 		s.fail(ctx, req.RequestID, "invalid_request", "Invalid profile binding parameters")
 		return
 	}
+	binding := map[string]any{"kind": "follow", "profile": nil, "origin": nil}
 	s.ok(ctx, req.RequestID, map[string]any{
 		"status":  "unchanged",
 		"changed": false,
-		"binding": map[string]any{"kind": "follow", "profile": nil, "origin": nil},
+		"binding": binding,
 	})
+	s.emitEvent(ctx, "profile_binding_changed", map[string]any{"kind": "follow", "profile": nil, "origin": nil, "source": "desktop"})
 }
 
 // ── voice (voice_status, voice_install, voice_start, voice_stop, voice_cancel)
