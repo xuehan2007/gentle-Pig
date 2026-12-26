@@ -18,7 +18,7 @@ import (
 // error (a named gap in PORT.md).
 
 // ResolvedProviders is RESOLVED_SEARCH_PROVIDERS, in the original's order.
-var ResolvedProviders = []string{"openai", "brave", "parallel", "parallel-mcp", "tinyfish", "search1api", "searchinfinity", "querit", "tavily", "you", "firecrawl", "jina", "searxng", "duckduckgo", "perplexity", "gemini", "kimi", "exa", "serpdive", "kagi", "ollama", "anysearch", "xai", "mistral", "brightdata", "serpbase", "serpapi", "serper", "serply", "valyu", "bocha", "xcrawl", "baizhi", "keenable", "linkup"}
+var ResolvedProviders = []string{"openai", "brave", "parallel", "parallel-mcp", "tinyfish", "search1api", "searchinfinity", "querit", "tavily", "you", "firecrawl", "jina", "searxng", "duckduckgo", "perplexity", "gemini", "kimi", "exa", "serpdive", "kagi", "ollama", "anysearch", "xai", "mistral", "brightdata", "serpbase", "serpapi", "serper", "serply", "valyu", "bocha", "xcrawl", "baizhi", "keenable", "linkup", "anysearch"}
 
 // AllSearchProviders is ALL_SEARCH_PROVIDERS: what provider "all" fans out to. Explicit-only
 // providers (opt-in or paid) are deliberately absent.
@@ -159,6 +159,8 @@ func init() {
 	def("firecrawl", "Firecrawl", IsFirecrawlAvailable, SearchWithFirecrawl)
 	def("linkup", "Linkup", IsLinkupAvailable, SearchWithLinkup)
 	def("keenable", "Keenable", IsKeenableAvailable, SearchWithKeenable)
+	def("gemini", "Gemini", IsGeminiAvailable, SearchWithGemini)
+	def("anysearch", "AnySearch", IsAnySearchAvailable, SearchWithAnySearch)
 }
 
 // ProviderLabel is providerLabel().

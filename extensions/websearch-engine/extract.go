@@ -211,6 +211,13 @@ func ExtractContent(ctx context.Context, rawURL string, o ExtractOptions) Extrac
 			return failed(rawURL, msg)
 		}
 	}
+	if isYouTubeURL(rawURL) {
+		if on, err := sectionEnabled("youtube"); err != nil {
+			return failed(rawURL, err.Error())
+		} else if on {
+			return *extractYouTubeContent(ctx, rawURL)
+		}
+	}
 	if isGitHubIssuePRURL(rawURL) {
 		if on, err := sectionEnabled("githubPrIssue"); err != nil {
 			return failed(rawURL, err.Error())
@@ -684,7 +691,16 @@ func doHTTP(ctx context.Context, rawURL string, o ExtractOptions) httpExtracted 
 		if err != nil {
 			return fail(err.Error())
 		}
-		content, perr := extractPDFText(data, pdf.MaxPages)
+		var content string
+		var perr error
+		if pdf.Provider == "gemini" {
+			content, perr = extractPDFViaGemini(ctx, data, pdf.MaxPages)
+		} else {
+			content, perr = extractPDFText(data, pdf.MaxPages)
+			if perr != nil && pdf.Provider == "auto" && IsGeminiAvailable() {
+				content, perr = extractPDFViaGemini(ctx, data, pdf.MaxPages)
+			}
+		}
 		if perr != nil {
 			return httpExtracted{ExtractedContent: ExtractedContent{URL: rawURL, Error: errp(perr.Error()), MimeType: "application/pdf", Status: statusPtr}}
 		}
@@ -730,7 +746,14 @@ func doHTTP(ctx context.Context, rawURL string, o ExtractOptions) httpExtracted 
 	// The original tries an RSC payload and then Defuddle before it reports an incomplete page;
 	// this port has neither, so the error says so instead of passing for the original's verdict.
 	incomplete := func(title, content, msg string) httpExtracted {
-		msg += "\n\n" + unsupported("the RSC payload and Defuddle fallback extractors").Error()
+		if rsc := extractRSCContent(text); rsc != nil {
+			t := title
+			if rsc.Title != "" {
+				t = rsc.Title
+			}
+			return httpExtracted{ExtractedContent: ExtractedContent{URL: rawURL, Title: t, Content: AppendDeclaredWebLinks(rsc.Content, declared)}, declared: declared}
+		}
+		msg += "\n\n" + unsupported("the Defuddle fallback extractor").Error()
 		return httpExtracted{ExtractedContent: ExtractedContent{URL: rawURL, Title: title, Content: AppendDeclaredWebLinks(content, declared), Error: errp(msg)}, declared: declared}
 	}
 	jsMsg := func(fallback string) string {
@@ -739,7 +762,7 @@ func doHTTP(ctx context.Context, rawURL string, o ExtractOptions) httpExtracted 
 		}
 		return fallback
 	}
-	// RSC payloads and Defuddle are not ported (docs/PORT.md): see incomplete.
+	// RSC payload fallback runs inside incomplete; Defuddle is not ported.
 	if !ok {
 		return incomplete(docTitle, "", jsMsg("Could not extract readable content from HTML structure"))
 	}
