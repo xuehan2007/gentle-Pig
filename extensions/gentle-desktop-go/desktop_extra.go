@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -282,12 +283,50 @@ func (s *rpcState) handleGetUpdateStatus(ctx sdk.Context, req request) {
 // ── get_design_canvas ────────────────────────────────────────────────────────
 
 func (s *rpcState) handleGetDesignCanvas(ctx sdk.Context, req request) {
-	s.ok(ctx, req.RequestID, map[string]any{
-		"running":          false,
-		"slug":             nil,
-		"connectedClients": 0,
-		"designs":          []any{},
-	})
+	designCanvas.Lock()
+	running := designCanvas.srv != nil
+	url := designCanvas.url
+	slug := designCanvas.slug
+	designCanvas.Unlock()
+	var slugVal any
+	if slug != "" {
+		slugVal = slug
+	}
+	designs := []map[string]any{}
+	root := designRoot(ctx.Cwd())
+	if entries, err := os.ReadDir(root); err == nil {
+		for _, e := range entries {
+			if !e.IsDir() || !designSlugPattern.MatchString(e.Name()) {
+				continue
+			}
+			manifestPath := filepath.Join(root, e.Name(), designManifestFile)
+			info, err := os.Stat(manifestPath)
+			if err != nil {
+				continue
+			}
+			title := e.Name()
+			if raw, err := os.ReadFile(manifestPath); err == nil {
+				var v map[string]any
+				if json.Unmarshal(raw, &v) == nil {
+					if t, ok := v["title"].(string); ok && strings.TrimSpace(t) != "" {
+						title = strings.TrimSpace(t)
+					}
+				}
+			}
+			designs = append(designs, map[string]any{"slug": e.Name(), "title": title, "mtime": float64(info.ModTime().UnixMilli())})
+		}
+	}
+	sort.SliceStable(designs, func(i, j int) bool { return designs[i]["mtime"].(float64) > designs[j]["mtime"].(float64) })
+	if len(designs) > 100 {
+		designs = designs[:100]
+	}
+	out := map[string]any{
+		"running": running, "slug": slugVal, "connectedClients": 0, "designs": designs,
+	}
+	if url != "" {
+		out["url"] = url
+	}
+	s.ok(ctx, req.RequestID, out)
 }
 
 // ── pi-subagents sidecar (for the Agents panel) ─────────────────────────────

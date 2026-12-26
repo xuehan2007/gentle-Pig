@@ -186,9 +186,9 @@ func Extension() *sdk.Extension {
 		// for the session across the link — and the bus a child's pushed event is re-emitted on.
 		bindBridgeListeners(ctx)
 		setBridgeEmitter(func(channel string, data any) error { return ctx.Events().Emit(channel, data) })
-		setCompletionSender(func(content string, display bool) error {
-			// the original's pi.sendMessage for its completion notifications: triggerTurn wakes the model
-			return ctx.SendMessage(subagentNotifyType, content, display, sdk.SendMessageOptions{TriggerTurn: sdk.Bool(true)})
+		setCompletionSender(func(content string, display bool, details any) error {
+			// gentle-agents.result carries details.gentleAgents so GPUI draws its agent card.
+			return ctx.SendMessage(subagentNotifyType, content, display, sdk.SendMessageOptions{TriggerTurn: sdk.Bool(true), Details: details})
 		})
 		setQuestionSender(func(content string, display bool) error {
 			// a child's parked question wakes the session the same way (contact.go)

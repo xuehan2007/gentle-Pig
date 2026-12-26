@@ -930,7 +930,11 @@ func (s *rpcState) handleGetSnapshot(ctx sdk.Context, req request) {
 		session["pendingQuestion"] = nil
 	}
 	if want["profiles"] {
-		session["profiles"] = nil
+		if sec := profilesSection(); sec != nil {
+			session["profiles"] = sec
+		} else {
+			session["profiles"] = nil
+		}
 	}
 	s.mu.Lock()
 	seq := s.seq
@@ -1528,8 +1532,7 @@ func (s *rpcState) handleGetChangeDiff(ctx sdk.Context, req request) {
 
 // ── usage stats and subscription usage ───────────────────────────────────────
 
-// handleGetUsageStats: the stats owner is a TS service that aggregates the
-// session history; this Go side reports an empty but valid shape.
+// handleGetUsageStats aggregates the local session history like /gentle:stats.
 func (s *rpcState) handleGetUsageStats(ctx sdk.Context, req request) {
 	var p struct {
 		Range string `json:"range"`
@@ -1537,28 +1540,13 @@ func (s *rpcState) handleGetUsageStats(ctx sdk.Context, req request) {
 	}
 	_ = json.Unmarshal(req.Params, &p)
 	rng, scope := p.Range, p.Scope
-	if rng == "" {
+	if rng != "7d" && rng != "30d" && rng != "all" {
 		rng = "7d"
 	}
-	if scope == "" {
+	if scope != "all" {
 		scope = "project"
 	}
-	day := time.Now().Format("2006-01-02")
-	out := map[string]any{
-		"range": rng, "scope": scope,
-		"totals": map[string]any{
-			"sessions": 0, "messages": 0, "inputTokens": 0, "outputTokens": 0,
-			"cacheReadTokens": 0, "cacheWriteTokens": 0, "totalTokens": 0, "cost": 0,
-		},
-		"byModel": []any{},
-		"byDay":   []map[string]any{{"day": day, "tokens": 0, "cost": 0}},
-		"byProvider": []any{},
-		"truncated": map[string]any{"byModel": false, "byDay": false, "byProvider": false},
-	}
-	if scope == "all" {
-		out["byProject"] = []any{}
-	}
-	s.ok(ctx, req.RequestID, out)
+	s.ok(ctx, req.RequestID, collectUsageStats(ctx.Cwd(), scope, rng))
 }
 
 func (s *rpcState) handleSubscriptionUsage(ctx sdk.Context, req request, op string) {
@@ -1579,11 +1567,19 @@ func (s *rpcState) handleSubscriptionUsage(ctx sdk.Context, req request, op stri
 		// unavailable provider instead of an error, so the app shows no
 		// failure banner.
 	}
-	providers := []map[string]any{}
-	if p.Provider != "" {
-		providers = append(providers, map[string]any{"provider": p.Provider, "status": "unavailable"})
+	name := p.Provider
+	if name == "" {
+		name = "providers"
 	}
-	s.ok(ctx, req.RequestID, map[string]any{"providers": providers})
+	entry := map[string]any{
+		"provider": name, "status": "unavailable", "plan": nil, "fetchedAt": nil,
+		"note": "No subscription usage provider is available in this session", "limits": []any{},
+	}
+	s.ok(ctx, req.RequestID, map[string]any{
+		"provider": name, "status": "unavailable", "plan": nil, "fetchedAt": nil,
+		"note": "No subscription usage provider is available in this session", "limits": []any{},
+		"providers": []map[string]any{entry},
+	})
 }
 
 // ── agent definitions ────────────────────────────────────────────────────────

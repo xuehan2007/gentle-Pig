@@ -118,6 +118,7 @@ func notifyTurnEnd(run *runRecord) {
 		kind:    last.noticeKind,
 		status:  status,
 		agent:   last.agent,
+		taskID:  run.id,
 		info:    last.noticeInfo,
 		preview: completionPreview(preview),
 		session: last.sessionPath(),

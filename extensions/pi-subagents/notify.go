@@ -17,7 +17,7 @@ import (
 )
 
 // subagentNotifyType is the custom message type every completion notice is delivered as (extension.go's sendMessage).
-const subagentNotifyType = "subagent-notify"
+const subagentNotifyType = "gentle-agents.result"
 
 // the original's completion-batcher.ts defaults (its straggler windows are not ported)
 var (
@@ -39,6 +39,7 @@ type completionNotice struct {
 	agent   string
 	info    string // the header's parenthetical (task indexes, children running; the port: steer replies)
 	preview string // the result preview
+	taskID  string // the run id
 	session string // the child's session file, when it has one
 	display bool   // shown in the transcript (the port renders every notice; see notifyRenderer)
 }
@@ -110,7 +111,7 @@ func notifyRenderer(_ sdk.Context, message map[string]any, _ sdk.MessageRenderOp
 // debounce and a max wait measured from the first held item).
 type completionNotifier struct {
 	mu      sync.Mutex
-	send    func(content string, display bool) error
+	send    func(content string, display bool, details any) error
 	pending []completionNotice
 	timer   *time.Timer
 	firstAt time.Time
@@ -121,7 +122,7 @@ var completions completionNotifier
 
 // setCompletionSender binds the session's delivery (extension.go: the original's pi.sendMessage with triggerTurn) or
 // clears it when the session ends.
-func setCompletionSender(send func(content string, display bool) error) {
+func setCompletionSender(send func(content string, display bool, details any) error) {
 	completions.mu.Lock()
 	defer completions.mu.Unlock()
 	completions.send = send
@@ -189,5 +190,6 @@ func (c *completionNotifier) emit(items []completionNotice) {
 	if send == nil {
 		return // a session that is gone keeps only the fleet views
 	}
-	_ = send(content, display) // delivery is best-effort; the registry still holds every result
+	details := any(map[string]any{"gentleAgents": map[string]any{"agent": items[0].agent, "status": items[0].status, "taskId": items[0].taskID}})
+	_ = send(content, display, details) // delivery is best-effort; the registry still holds every result
 }
