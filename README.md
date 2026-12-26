@@ -115,3 +115,12 @@ pig piglet build ./gentle-Pig.yaml --format binary --out ./gentle-Pig.exe
 ```
 
 之后 `subagent` 工具就能按名字调用这些角色（例如 `subagent({ agent: "gentle-ai-explore", task: "..." })`）。
+
+## 可选：ok-use（Windows 外部桌面控制，不随组合包分发）
+
+**为什么不放进融合组合包**：ok-use 是 Python 写的 MCP/CLI（`uv tool install ok-use`），不是 Go 扩展，不能融合进 `gentle-Pig.exe`，也不该让 Go 后端依赖 Python。它作为**按需外部工具**存在：默认不在后台常驻，需要操作 Gentle Shell 之外的 Windows 窗口时才启动一次 Python 客户端，调用结束即退。
+
+- 安装：`uv tool install ok-use`
+- 本目录 `tools/ok-use/` 是按需包装脚本（`ok-use.sh` / `ok-use.cmd` / `ok_use_call.py`），`docs/ok-use.md` 是给 agent 的技能说明；
+- 管理员权限（可选）：UAC 关闭后运行 `ok-use install-task --port 8791 --idle-timeout 1800 --at-logon` 注册高权限计划任务，包装脚本里的 `connect()` 会自动走 elevated server；**安全提示**：full admin 下任何同用户进程都可以借它提权，不要同时开 `--auto-approve yes`。
+- 如果想让 PiG 直接暴露 `mcp__ok_use__*` 工具，在 `mcp.json` 加 `ok-use` 条目并把 `enabled` 设为 true（`exposure: "codemode"`，只占一行 namespace，不每轮注入工具 schema）。
