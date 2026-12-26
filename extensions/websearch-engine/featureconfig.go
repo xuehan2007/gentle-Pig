@@ -165,6 +165,14 @@ var (
 	remoteHostedFetchNames = []string{"jina", "tinyfish", "search1api", "querit", "kagi", "ollama", "parallel", "parallel-mcp", "brightdata", "gemini"}
 )
 
+func isConfiguredCustomFetchProvider(name string) bool {
+	if !strings.HasPrefix(name, "custom:") {
+		return false
+	}
+	_, ok := customFetchProviderConfig(strings.TrimPrefix(name, "custom:"))
+	return ok
+}
+
 type fetchRouting struct {
 	Providers                  []string
 	AllowRemoteHostedProviders bool
@@ -195,7 +203,7 @@ func loadFetchRouting() (fetchRouting, error) {
 		for _, p := range arr {
 			s, _ := p.(string)
 			n := strings.ToLower(jsTrim(s))
-			if !sliceHas(fetchProviders, n) {
+			if !sliceHas(fetchProviders, n) && !isConfiguredCustomFetchProvider(n) {
 				return def, fmt.Errorf("fetchRouting.providers in %s contains an invalid provider: %s", path, jsString(p))
 			}
 			if sliceHas(out.Providers, n) {

@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -104,6 +105,164 @@ func truncateRunes(s string, n int) string {
 		return s
 	}
 	return string(r[:n]) + "\n…[truncated]"
+}
+
+func ghCloneConfig() (enabled bool, base string, timeout time.Duration, maxMB int) {
+	enabled = true
+	base = filepath.Join(os.TempDir(), "gentle-pig-github-repos")
+	timeout = 30 * time.Second
+	maxMB = 200
+	root, err := readLenientConfig()
+	if err != nil || root == nil {
+		return
+	}
+	raw, ok := root["githubClone"].(map[string]any)
+	if !ok {
+		return
+	}
+	if b, ok := raw["enabled"].(bool); ok {
+		enabled = b
+	}
+	if s, ok := raw["path"].(string); ok && strings.TrimSpace(s) != "" {
+		base = s
+	}
+	if f, ok := raw["timeoutSeconds"].(float64); ok && f > 0 {
+		timeout = time.Duration(f * float64(time.Second))
+	}
+	if f, ok := raw["maxRepoSizeMB"].(float64); ok && f > 0 {
+		maxMB = int(f)
+	}
+	return
+}
+
+func sanitizePathPart(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' || r == '.' {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('_')
+		}
+	}
+	return b.String()
+}
+
+func extractGitHubClone(ctx context.Context, rawURL, owner, repo string, segments []string) (*ExtractedContent, bool) {
+	enabled, base, timeout, _ := ghCloneConfig()
+	if !enabled {
+		return nil, false
+	}
+	gitBin, err := exec.LookPath("git")
+	if err != nil {
+		return nil, false
+	}
+	ref := ""
+	filePath := ""
+	if len(segments) >= 4 && (segments[2] == "blob" || segments[2] == "tree") {
+		ref = segments[3]
+	}
+	if len(segments) >= 5 && segments[2] == "blob" {
+		filePath = strings.Join(segments[4:], "/")
+	}
+	dirName := owner + "-" + repo
+	if ref != "" && ref != "main" && ref != "master" {
+		dirName += "-" + sanitizePathPart(ref)
+	}
+	target := filepath.Join(base, dirName)
+	already := false
+	if st, err := os.Stat(filepath.Join(target, ".git")); err == nil && st.IsDir() {
+		already = true
+	}
+	if !already {
+		if err := os.MkdirAll(base, 0o755); err != nil {
+			return nil, false
+		}
+		_ = os.RemoveAll(target)
+		cloneURL := "https://github.com/" + owner + "/" + repo + ".git"
+		args := []string{"clone", "--depth", "1", "--single-branch"}
+		if ref != "" {
+			args = append(args, "--branch", ref)
+		}
+		args = append(args, cloneURL, target)
+		cctx, cancel := context.WithTimeout(ctx, timeout)
+		cmd := exec.CommandContext(cctx, gitBin, args...)
+		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+		_, err := cmd.CombinedOutput()
+		cancel()
+		if err != nil {
+			_ = os.RemoveAll(target)
+			// Retry with the default branch when the ref was a commit SHA or tag.
+			if ref != "" {
+				args2 := []string{"clone", "--depth", "1", "--single-branch", cloneURL, target}
+				cctx2, cancel2 := context.WithTimeout(ctx, timeout)
+				cmd2 := exec.CommandContext(cctx2, gitBin, args2...)
+				cmd2.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+				_, err2 := cmd2.CombinedOutput()
+				cancel2()
+				if err2 != nil {
+					_ = os.RemoveAll(target)
+					return nil, false
+				}
+			} else {
+				return nil, false
+			}
+		}
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "# %s/%s\n\n", owner, repo)
+	fmt.Fprintf(&b, "Repository cloned to: `%s`\n", target)
+	fmt.Fprintf(&b, "URL: %s\n", rawURL)
+	if filePath != "" {
+		filePath = filepath.Join(target, filepath.FromSlash(filePath))
+		if data, err := os.ReadFile(filePath); err == nil {
+			fmt.Fprintf(&b, "\n## File: %s\n\n```\n%s\n```\n", filePath, truncateRunes(string(data), 120000))
+			return &ExtractedContent{URL: rawURL, Title: owner + "/" + repo, Content: b.String()}, true
+		}
+	}
+	// README
+	for _, name := range []string{"README.md", "readme.md", "README.MD", "README", "README.rst", "README.txt"} {
+		if data, err := os.ReadFile(filepath.Join(target, name)); err == nil && strings.TrimSpace(string(data)) != "" {
+			b.WriteString("\n## README\n\n")
+			b.WriteString(truncateRunes(string(data), 100000))
+			b.WriteString("\n")
+			break
+		}
+	}
+	// File tree (bounded)
+	var files []string
+	_ = filepath.Walk(target, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return nil
+		}
+		rel, rerr := filepath.Rel(target, path)
+		if rerr != nil {
+			return nil
+		}
+		if rel == "." {
+			return nil
+		}
+		if info.IsDir() {
+			if info.Name() == ".git" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if strings.HasPrefix(rel, ".git"+string(filepath.Separator)) {
+			return nil
+		}
+		files = append(files, filepath.ToSlash(rel))
+		if len(files) >= 300 {
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	if len(files) > 0 {
+		b.WriteString("\n## Files\n\n")
+		for _, f := range files {
+			fmt.Fprintf(&b, "- %s\n", f)
+		}
+	}
+	return &ExtractedContent{URL: rawURL, Title: owner + "/" + repo, Content: b.String()}, true
 }
 
 // extractGitHubURL handles a GitHub URL recognised by isGitHubRepoURL/isGitHubIssuePRURL.
@@ -205,6 +364,9 @@ func extractGitHubURL(ctx context.Context, rawURL string) (*ExtractedContent, bo
 
 	if !isGitHubRepoURL(rawURL) {
 		return nil, false
+	}
+	if r, ok := extractGitHubClone(ctx, rawURL, owner, repo, segments); ok {
+		return r, true
 	}
 	repoBody, status, err := githubAPIGet(tctx, api, "application/vnd.github+json")
 	if err != nil || status < 200 || status > 299 {

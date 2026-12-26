@@ -222,7 +222,7 @@ func helpOutput(rt *ws.Runtime, _ context.Context) ws.ToolOutput {
 	b.WriteString("    Returns sources and a responseId for later content.\n    Providers include tavily/exa/brave/perplexity/kagi/searxng/bocha/jina/linkup/keenable/firecrawl/gemini/anysearch.\n")
 	b.WriteString("  fetch\n")
 	b.WriteString("    input: http(s) URL or a local PDF path(s). JSON extras: urls, mode\n")
-	b.WriteString("    (readable|raw), prompt, frames, timestamp, proxy.\n    Specialized: local PDFs and PDF URLs (local text, Gemini fallback), GitHub repo/README/file/tree/issue/PR URLs, YouTube videos (captions via watch page or yt-dlp).\n")
+	b.WriteString("    (readable|raw), prompt, frames, timestamp, proxy.\n    Specialized: local PDFs and PDF URLs (local text, Gemini fallback), GitHub repos (local git clone + README/files, or REST for issue/PR), YouTube videos (captions), Bilibili/Douyin/Vimeo via yt-dlp if installed, RSS/Atom/RSSHub feeds -> Markdown.\n    Custom fetch providers: add customFetchProviders in web-search.json and put \"custom:<name>\" in fetchRouting.providers.\n")
 	b.WriteString("  get\n")
 	b.WriteString("    input: responseId from a search or fetch. JSON extras: query, queryIndex, url,\n")
 	b.WriteString("    urlIndex, offset, limit, findText, findMode (exact|case-insensitive|fuzzy).\n")

@@ -218,6 +218,11 @@ func ExtractContent(ctx context.Context, rawURL string, o ExtractOptions) Extrac
 			return *extractYouTubeContent(ctx, rawURL)
 		}
 	}
+	if isYtDlpVideoURL(rawURL) {
+		if r := extractYtDlpGeneric(ctx, rawURL); r != nil {
+			return *r
+		}
+	}
 	if isGitHubIssuePRURL(rawURL) {
 		if on, err := sectionEnabled("githubPrIssue"); err != nil {
 			return failed(rawURL, err.Error())
@@ -269,6 +274,11 @@ func ExtractContent(ctx context.Context, rawURL string, o ExtractOptions) Extrac
 	if len(order) == 0 {
 		return failed(rawURL, "Remote hosted fetch providers are disabled unless fetchRouting.allowRemoteHostedProviders is true")
 	}
+	host := ""
+	if remote != nil {
+		host = strings.ToLower(remote.Hostname())
+	}
+	order = preferredFetchOrder(host, order)
 
 	var httpResult *ExtractedContent
 	var declared []DeclaredWebLink
@@ -304,6 +314,7 @@ func ExtractContent(ctx context.Context, rawURL string, o ExtractOptions) Extrac
 
 	if remote != nil && order[0] != "http" {
 		if r := runHTTP(); r != nil {
+			recordFetchProvider(host, "http")
 			return *r
 		}
 	}
@@ -311,32 +322,45 @@ func ExtractContent(ctx context.Context, rawURL string, o ExtractOptions) Extrac
 		if ctx.Err() != nil {
 			return abortedResult(rawURL)
 		}
-		switch p {
-		case "http":
+		switch {
+		case p == "http":
 			if r := runHTTP(); r != nil {
+				recordFetchProvider(host, "http")
 				return *r
 			}
-		case "jina":
+		case p == "jina":
 			if r := extractWithJinaReader(ctx, rawURL, timeout, o.Lookup); r != nil {
+				recordFetchProvider(host, "jina")
 				return withDeclared(*r)
 			}
-		case "firecrawl":
+		case p == "firecrawl":
 			if fetchProviderRequested(p) {
 				r, err := firecrawlExtract(ctx, rawURL, timeout, o)
 				if err != nil {
 					return failed(rawURL, err.Error())
 				}
 				if r != nil {
+					recordFetchProvider(host, p)
 					return withDeclared(*r)
 				}
 			}
-		case "crawl4ai":
+		case p == "crawl4ai":
 			if fetchProviderRequested(p) {
 				r, err := crawl4aiExtract(ctx, rawURL, o)
 				if err != nil {
 					return failed(rawURL, err.Error())
 				}
 				if r != nil {
+					recordFetchProvider(host, p)
+					return withDeclared(*r)
+				}
+			}
+		case strings.HasPrefix(p, "custom:"):
+			name := strings.TrimPrefix(p, "custom:")
+			if _, ok := customFetchProviderConfig(name); ok {
+				r, err := customFetchProvider(ctx, name, rawURL, timeout)
+				if err == nil && r != nil {
+					recordFetchProvider(host, p)
 					return withDeclared(*r)
 				}
 			}
@@ -722,6 +746,10 @@ func doHTTP(ctx context.Context, rawURL string, o ExtractOptions) httpExtracted 
 	if isCloudflareChallenge(resp, text, isHTML) {
 		return httpExtracted{ExtractedContent: ExtractedContent{URL: rawURL, Error: errp(fmt.Sprintf("HTTP %d: Blocked by Cloudflare challenge page", status)), Status: statusPtr}}
 	}
+	if feed := extractFeedContent(text); feed != nil {
+		feed.URL = rawURL
+		return httpExtracted{ExtractedContent: *feed}
+	}
 	if !isHTML {
 		return httpExtracted{ExtractedContent: ExtractedContent{URL: rawURL, Title: textTitle(text, rawURL), Content: text}}
 	}
@@ -752,6 +780,13 @@ func doHTTP(ctx context.Context, rawURL string, o ExtractOptions) httpExtracted 
 				t = rsc.Title
 			}
 			return httpExtracted{ExtractedContent: ExtractedContent{URL: rawURL, Title: t, Content: AppendDeclaredWebLinks(rsc.Content, declared)}, declared: declared}
+		}
+		if sec := extractSecondaryHTML(doc, docTitle); sec != nil {
+			t := sec.Title
+			if t == "" {
+				t = title
+			}
+			return httpExtracted{ExtractedContent: ExtractedContent{URL: rawURL, Title: t, Content: AppendDeclaredWebLinks(sec.Content, declared)}, declared: declared}
 		}
 		msg += "\n\n" + unsupported("the Defuddle fallback extractor").Error()
 		return httpExtracted{ExtractedContent: ExtractedContent{URL: rawURL, Title: title, Content: AppendDeclaredWebLinks(content, declared), Error: errp(msg)}, declared: declared}

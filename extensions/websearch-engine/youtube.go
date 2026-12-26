@@ -304,3 +304,98 @@ func extractYouTubeContent(ctx context.Context, rawURL string) *ExtractedContent
 	}
 	return &ExtractedContent{URL: rawURL, Title: title, Content: b.String()}
 }
+
+// isYtDlpVideoURL matches video pages on other platforms that yt-dlp can extract (Bilibili,
+// Douyin, Vimeo). YouTube keeps its dedicated keyless path above.
+func isYtDlpVideoURL(rawURL string) bool {
+	u, err := ParseURL(rawURL, nil)
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	path := strings.ToLower(u.Path)
+	switch {
+	case host == "b23.tv" || strings.HasSuffix(host, ".b23.tv"):
+		return true
+	case strings.HasSuffix(host, "bilibili.com") && (strings.Contains(path, "/video/") || strings.Contains(path, "/bangumi/")):
+		return true
+	case (strings.HasSuffix(host, "douyin.com") || strings.HasSuffix(host, "iesdouyin.com")) && strings.Contains(path, "/video/"):
+		return true
+	case (host == "vimeo.com" || strings.HasSuffix(host, ".vimeo.com")) && len(strings.Trim(path, "/")) > 0:
+		return true
+	}
+	return false
+}
+
+// extractYtDlpGeneric uses the local yt-dlp CLI (if installed) for Bilibili/Douyin/Vimeo:
+// metadata plus available subtitles. Returns nil when yt-dlp is unavailable or fails, letting
+// the normal fetch path run.
+func extractYtDlpGeneric(ctx context.Context, rawURL string) *ExtractedContent {
+	bin, err := exec.LookPath("yt-dlp")
+	if err != nil {
+		return nil
+	}
+	metaCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	metaCmd := exec.CommandContext(metaCtx, bin, "--no-warnings", "--skip-download", "--print",
+		"%(title)s\t%(uploader)s\t%(duration_string)s\t%(description)s", rawURL)
+	metaOut, metaErr := metaCmd.Output()
+	title, uploader, dur, desc := "", "", "", ""
+	if metaErr == nil {
+		parts := strings.SplitN(strings.TrimSpace(string(metaOut)), "\t", 4)
+		if len(parts) > 0 {
+			title = strings.TrimSpace(parts[0])
+		}
+		if len(parts) > 1 {
+			uploader = strings.TrimSpace(parts[1])
+		}
+		if len(parts) > 2 {
+			dur = strings.TrimSpace(parts[2])
+		}
+		if len(parts) > 3 {
+			desc = strings.TrimSpace(parts[3])
+		}
+	}
+	transcript := ""
+	tmp, err := os.MkdirTemp("", "websearch-ytdlp-")
+	if err == nil {
+		defer os.RemoveAll(tmp)
+		subCtx, subCancel := context.WithTimeout(ctx, 80*time.Second)
+		cmd := exec.CommandContext(subCtx, bin, "--no-warnings", "--skip-download",
+			"--write-subs", "--write-auto-subs", "--sub-langs", "zh.*,zh-Hans.*,zh-Hant.*,en.*",
+			"--sub-format", "vtt", "-o", filepath.Join(tmp, "%(id)s.%(ext)s"), rawURL)
+		_, _ = cmd.CombinedOutput()
+		subCancel()
+		if matches, _ := filepath.Glob(filepath.Join(tmp, "*.vtt")); len(matches) > 0 {
+			if data, rerr := os.ReadFile(matches[0]); rerr == nil {
+				transcript = ytParseVTTCaptions(string(data))
+			}
+		}
+	}
+	if title == "" && transcript == "" && desc == "" {
+		return nil
+	}
+	if title == "" {
+		title = rawURL
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "# %s\n\nURL: %s\n", title, rawURL)
+	if uploader != "" {
+		fmt.Fprintf(&b, "Author: %s\n", uploader)
+	}
+	if dur != "" {
+		fmt.Fprintf(&b, "Duration: %s\n", dur)
+	}
+	if desc != "" {
+		b.WriteString("\n## Description\n\n")
+		b.WriteString(desc)
+		b.WriteString("\n")
+	}
+	b.WriteString("\n## Transcript\n\n")
+	if transcript != "" {
+		b.WriteString(transcript)
+	} else {
+		b.WriteString("_No subtitles extracted by yt-dlp._")
+	}
+	return &ExtractedContent{URL: rawURL, Title: title, Content: b.String()}
+}

@@ -130,5 +130,10 @@ pig piglet build ./gentle-Pig.yaml --format binary --out ./gentle-Pig.exe
 `extensions/websearch-pig` 把 `extensions/websearch-engine`（pi-web-access 的 Go 移植基础 + 本仓库扩展）收成一个 `web_access` 工具，`input` 可以是查询、URL、本地 PDF 路径、claim、responseId 或 JSON 参数。
 
 - 搜索：`brave`、`tavily`、`perplexity`、`exa`、`duckduckgo`、`serpdive`、`kagi`，以及从 pi-web-access v0.49 移植的 `searxng`、`bocha`、`jina`、`firecrawl`、`linkup`、`keenable`、`gemini`（Google Search grounding，需 `geminiApiKey`/`GEMINI_API_KEY`）、`anysearch`（免 key）（配置键沿用原版，如 `searxngBaseUrl`、`bochaApiKey`、`jinaApiKey`、`firecrawlBaseUrl`、`linkupApiKey`、`keenableApiKey`；也支持对应环境变量）。
-- 抓取：直接 HTTP + 可读正文提取、Jina Reader 无 key 兜底、PDF 文本提取（本地 `github.com/ledongthuc/pdf`，按 `pdf.maxPages` 截断，失败且配置了 Gemini key 时自动走 Gemini PDF 提取）、GitHub 仓库/README/文件/Tree/Issue/PR 提取（REST API，读 `GITHUB_TOKEN`/`GH_TOKEN` 提升限额）、YouTube 标题/简介/字幕提取（watch 页 timedtext，失败时尝试本机 `yt-dlp`）、Next.js RSC 抓取兜底、Firecrawl 与 Crawl4AI 抓取（配置 base URL 后走 `fetchRouting`）。
+- 抓取：直接 HTTP + 可读正文提取（含 Next.js RSC / JSON-LD 二次兜底）、RSS/Atom/RSSHub 订阅源转 Markdown、Jina Reader 无 key 兜底、PDF 文本提取（本地 `github.com/ledongthuc/pdf`，按 `pdf.maxPages` 截断，失败且配置了 Gemini key 时自动走 Gemini PDF 提取）、GitHub 仓库本地 `git clone`（+ README/文件树）与 Issue/PR REST 提取（自动复用 `gh auth token` 或 `GITHUB_TOKEN`/`GH_TOKEN`）、YouTube 标题/简介/字幕提取（watch 页 timedtext，失败时尝试本机 `yt-dlp`）、B站/抖音/Vimeo 经本机 `yt-dlp` 提取、Firecrawl 与 Crawl4AI 抓取（配置 base URL 后走 `fetchRouting`）。
+- 扩展：`fetchRouting.providers` 支持 `custom:<name>` 自定义抓取 provider（`customFetchProviders` 里配 HTTP endpoint 或本地命令）；按域名记录上次成功的 fetch provider 并优先复用（`.web-search-routing-cache.json`）。
 - 仍由原版 Pi npm 扩展负责、Go 融合包暂未移植的能力：OpenAI/xAI/Perplexity/Mistral/Kimi/DeepSeek 等其余模型侧搜索、Chrome cookie 读取与 Gemini Web、Defuddle 兜底、本地视频帧分析、Datalab PDF、自定义 provider 配置。需要这些时在 PiG 里直接装 `npm:pi-web-access` 或 `websearch-pig` 单独使用。
+
+## 发布说明
+
+详见 [docs/release-notes-websearch-pig.md](docs/release-notes-websearch-pig.md)。
