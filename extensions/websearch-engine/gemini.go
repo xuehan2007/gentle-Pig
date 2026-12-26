@@ -15,7 +15,7 @@ import (
 
 const (
 	geminiDefaultBase  = "https://generativelanguage.googleapis.com"
-	geminiDefaultModel = "gemini-3.6-flash"
+	geminiDefaultModel = "gemini-3.8-flash"
 	geminiTimeout      = 120 * time.Second
 )
 

@@ -7,8 +7,10 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -18,13 +20,32 @@ import (
 
 const githubAPIBase = "https://api.github.com"
 
+var (
+	ghTokenOnce sync.Once
+	ghTokenVal  string
+)
+
+// githubToken reads GITHUB_TOKEN / GH_TOKEN, falling back to the local `gh auth token`.
+func githubToken() string {
+	if v := strings.TrimSpace(os.Getenv("GITHUB_TOKEN")); v != "" {
+		return v
+	}
+	if v := strings.TrimSpace(os.Getenv("GH_TOKEN")); v != "" {
+		return v
+	}
+	ghTokenOnce.Do(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if out, err := exec.CommandContext(ctx, "gh", "auth", "token").Output(); err == nil {
+			ghTokenVal = strings.TrimSpace(string(out))
+		}
+	})
+	return ghTokenVal
+}
+
 func githubAuthHeaders(accept string) http.Header {
 	h := http.Header{"Accept": {accept}, "User-Agent": {"pi-web-access"}, "X-GitHub-Api-Version": {"2022-11-28"}}
-	token := strings.TrimSpace(os.Getenv("GITHUB_TOKEN"))
-	if token == "" {
-		token = strings.TrimSpace(os.Getenv("GH_TOKEN"))
-	}
-	if token != "" {
+	if token := githubToken(); token != "" {
 		h.Set("Authorization", "Bearer "+token)
 	}
 	return h
