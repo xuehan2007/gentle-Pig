@@ -222,7 +222,7 @@ func (s *rpcState) methods() []string {
 }
 
 func (s *rpcState) events() []string {
-	return []string{"session_snapshot", "agents_update", "jobs_update"}
+	return []string{"session_snapshot", "agents_update", "jobs_update", "permission_mode_changed", "profile_applied"}
 }
 
 func (s *rpcState) handle(ctx sdk.Context, req request) {
@@ -426,6 +426,7 @@ func (s *rpcState) handleSetPermissionMode(ctx sdk.Context, req request) {
 	s.ok(ctx, req.RequestID, map[string]any{
 		"mode": after, "default_mode": after, "persisted": false, "changed": after != before,
 	})
+	s.emitEvent(ctx, "permission_mode_changed", map[string]any{"mode": after, "previous_mode": before, "default_mode": after, "persisted": false, "source": "desktop"})
 }
 
 func writePermissionMode(mode string) error {
@@ -1645,18 +1646,42 @@ func (s *rpcState) handleListAgentDefinitions(ctx sdk.Context, req request) {
 
 func (s *rpcState) handleApplyProfile(ctx sdk.Context, req request) {
 	var p struct {
-		Name string `json:"name"`
-		Mode string `json:"mode"`
+		Profile string `json:"profile"`
+		Name    string `json:"name"`
+		Mode    string `json:"mode"`
 	}
-	if err := json.Unmarshal(req.Params, &p); err != nil || p.Name == "" {
+	if err := json.Unmarshal(req.Params, &p); err != nil {
 		s.fail(ctx, req.RequestID, "invalid_request", "Invalid apply_profile parameters")
 		return
 	}
-	if p.Mode != "session" && p.Mode != "default" && p.Mode != "" {
+	name := p.Profile
+	if name == "" { name = p.Name }
+	if name == "" {
 		s.fail(ctx, req.RequestID, "invalid_request", "Invalid apply_profile parameters")
 		return
 	}
-	s.fail(ctx, req.RequestID, "profile_unavailable", "Applying a profile is unavailable for this session")
+	mode := p.Mode
+	if mode == "" { mode = "session" }
+	path := filepath.Join(configHome(), "profiles.json")
+	var doc map[string]any
+	raw, err := os.ReadFile(path)
+	if err != nil || json.Unmarshal(raw, &doc) != nil {
+		s.fail(ctx, req.RequestID, "profile_unavailable", "No saved profiles are available in this session")
+		return
+	}
+	profiles, _ := doc["profiles"].(map[string]any)
+	if _, ok := profiles[name]; !ok {
+		s.fail(ctx, req.RequestID, "unknown_profile", "No saved profile named "+name)
+		return
+	}
+	if mode == "default" {
+		doc["active"] = name
+		if b, err := json.MarshalIndent(doc, "", "  "); err == nil {
+			_ = os.WriteFile(path, append(b, '\n'), 0o600)
+		}
+	}
+	s.ok(ctx, req.RequestID, map[string]any{"profile": name, "mode": mode, "status": "applied", "notes": []any{}})
+	s.emitEvent(ctx, "profile_applied", map[string]any{"profile": name, "mode": mode, "source": "desktop"})
 }
 
 // ── bridge to gentle-pi's TypeScript owner services ──────────────────────────
