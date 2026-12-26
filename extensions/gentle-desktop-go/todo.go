@@ -167,7 +167,17 @@ func registerTodoTool(ext *sdk.Extension) {
 				"note":   map[string]any{"type": "string"},
 			},
 		},
-		Execute: applyTodoTool,
+		Execute: func(ctx sdk.Context, params map[string]any) (any, error) {
+			res, err := applyTodoTool(ctx, params)
+			if err == nil {
+				if tr, ok := res.(sdk.ToolResult); ok && !tr.IsError {
+					if action, _ := params["action"].(string); action != "list" {
+						sendTodoState(ctx)
+					}
+				}
+			}
+			return res, err
+		},
 	})
 }
 
@@ -498,4 +508,22 @@ func replayTodoFromSessionFile() {
 		todoNextID = maxID + 1
 	}
 	todoClearNextTurn = false
+}
+
+
+func sendTodoState(ctx sdk.Context) {
+	todoMu.Lock()
+	open := 0
+	var lines []string
+	for i, task := range todoTasks {
+		if task.Status != "done" && task.Status != "dropped" { open++ }
+		note := ""
+		if task.Note != "" { note = " — " + task.Note }
+		lines = append(lines, itoa(i+1)+". ["+task.Status+"] "+task.Title+note)
+	}
+	todoMu.Unlock()
+	content := "Current todo list: no open tasks."
+	if open > 0 { content = "Current todo list:\n" + strings.Join(lines, "\n") }
+	off := false
+	_ = ctx.SendMessage("gentle-todo-state", content, false, sdk.SendMessageOptions{TriggerTurn: &off})
 }

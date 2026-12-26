@@ -98,6 +98,17 @@ func askUserChoice(ctx sdk.Context, params map[string]any) (any, error) {
 		return sdk.ToolResult{Content: "User cancelled the choice", Details: details}, nil
 	}
 
+	choiceOpts := make([]map[string]any, 0, len(options))
+	for _, o := range options {
+		choiceOpts = append(choiceOpts, map[string]any{"label": o.Label, "description": o.Description})
+	}
+	setPendingQuestion(ctx, map[string]any{
+		"kind": "choice", "tool": "ask_user_choice", "question": question,
+		"options": choiceOpts, "multi": false, "custom": offerCustom,
+		"questions": []any{map[string]any{"question": question, "header": nil, "options": choiceOpts, "multi": false, "custom": offerCustom}},
+		"promptKind": "select",
+	})
+	defer clearPendingQuestion(ctx)
 	picked, ok, err := ctx.Select(question, dialogOptions)
 	if err != nil {
 		return nil, err
@@ -239,6 +250,23 @@ func askUserQuestion(ctx sdk.Context, params map[string]any) (any, error) {
 		questions = append(questions, q)
 	}
 
+	qOptsFor := func(q qQuestion) []map[string]any {
+		out := make([]map[string]any, 0, len(q.Options))
+		for _, o := range q.Options {
+			out = append(out, map[string]any{"label": o.Label, "description": o.Description})
+		}
+		return out
+	}
+	qList := make([]map[string]any, 0, len(questions))
+	for _, q := range questions {
+		qList = append(qList, map[string]any{"question": q.Question, "header": q.Header, "options": qOptsFor(q), "multi": q.MultiSelect, "custom": true})
+	}
+	first := questions[0]
+	setPendingQuestion(ctx, map[string]any{
+		"kind": "questionnaire", "tool": "ask_user_question", "question": first.Question, "header": first.Header,
+		"options": qOptsFor(first), "multi": first.MultiSelect, "custom": true, "questions": qList, "promptKind": "custom",
+	})
+	defer clearPendingQuestion(ctx)
 	answers := make([]qAnswer, 0, len(questions))
 	for i, q := range questions {
 		title := q.Header + ": " + q.Question

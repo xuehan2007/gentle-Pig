@@ -62,6 +62,7 @@ var fdAgentsUnsub func()
 func Extension() *sdk.Extension {
 	ext := sdk.New("gentle-desktop-go")
 	state := &rpcState{}
+	desktopState = state
 
 	ext.Command(command, "Gentle Desktop RPC (Go implementation for GPUI)", func(ctx sdk.Context, args string) error {
 		req := request{}
@@ -127,6 +128,14 @@ func Extension() *sdk.Extension {
 		registerQuestionTool(ext)
 		registerTodoTool(ext)
 	registerTodoEvents(ext, state)
+	ext.OnEvent(sdk.EventBeforeAgentStart, func(_ sdk.Context, data map[string]any) (any, error) {
+		sp, _ := data["systemPrompt"].(string)
+		const block = "## Todo list\nA small task uses no todo list: do it and report. For tracked or multi-step work keep it current with the `todo` tool: mark in_progress before starting, done right after finishing, rewrite the whole list with `write` when the plan changes, and update it before ending the turn. A blocked task waits outside the list; mark obsolete tasks dropped, never done. The current list arrives as a hidden `gentle-todo-state` message whenever it changes."
+		if !strings.Contains(sp, "## Todo list") {
+			if sp == "" { sp = block } else { sp += "\n\n" + block }
+		}
+		return map[string]any{"systemPrompt": sp}, nil
+	})
 		registerGenuiTool(ext)
 		registerBrowserTool(ext)
 		registerScreenTool(ext)
@@ -928,7 +937,7 @@ func (s *rpcState) handleGetSnapshot(ctx sdk.Context, req request) {
 		session["commands"] = readCommands(ctx)
 	}
 	if want["pendingQuestion"] {
-		session["pendingQuestion"] = nil
+		session["pendingQuestion"] = pendingSection()
 	}
 	if want["profiles"] {
 		if sec := profilesSection(); sec != nil {
