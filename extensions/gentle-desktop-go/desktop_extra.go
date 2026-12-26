@@ -759,6 +759,19 @@ func shellStatus(cwd string) map[string]any {
 		}
 		break
 	}
+	globalModels := "missing"
+	if pathExists(filepath.Join(configHome(), "models.json")) {
+		globalModels = "present"
+	}
+	routing := "missing"
+	if raw, err := os.ReadFile(filepath.Join(configHome(), "profiles.json")); err == nil {
+		var doc map[string]any
+		if json.Unmarshal(raw, &doc) == nil {
+			routing = "valid"
+		} else {
+			routing = "invalid"
+		}
+	}
 	return map[string]any{
 		"package":  "active",
 		"odd":      "active",
@@ -769,7 +782,7 @@ func shellStatus(cwd string) map[string]any {
 			"delegation": map[string]any{"stale": 0, "userOverrides": 0, "activeAgentOverrides": 0},
 			"review":     map[string]any{"stale": 0, "userOverrides": 0, "activeAgentOverrides": 0},
 		},
-		"modelConfig": map[string]any{"global": "present", "routing": "valid"},
+		"modelConfig": map[string]any{"global": globalModels, "routing": routing},
 	}
 }
 

@@ -89,7 +89,6 @@ func Extension() *sdk.Extension {
 			return nil
 		})
 		state.pushAgentsUpdate(ctx)
-		state.pushJobsUpdate(ctx)
 		state.pushSessionSnapshot(ctx, map[string]any{"activity": activitySection(), "context": contextSection(ctx)})
 		return nil, nil
 	})
@@ -195,10 +194,6 @@ func (s *rpcState) methods() []string {
 		"list_subagents",
 		"cancel_subagent",
 		"get_subagent_thread",
-		// background jobs
-		"list_jobs",
-		"cancel_job",
-		"get_job_output",
 		// changes
 		"get_changes",
 		"get_change_diff",
@@ -231,7 +226,7 @@ func (s *rpcState) methods() []string {
 }
 
 func (s *rpcState) events() []string {
-	return []string{"session_snapshot", "agents_update", "jobs_update", "permission_mode_changed", "profile_applied", "review_mode_changed", "profile_binding_changed", "design_canvas"}
+	return []string{"session_snapshot", "agents_update", "permission_mode_changed", "profile_applied", "review_mode_changed", "profile_binding_changed", "design_canvas", "config_changed", "telemetry_changed", "rate_limit"}
 }
 
 func (s *rpcState) handle(ctx sdk.Context, req request) {
@@ -891,6 +886,10 @@ func (s *rpcState) handleSetConfig(ctx sdk.Context, req request) {
 	out["writeRevision"] = writeRevision
 	out["changed"] = changed
 	s.ok(ctx, req.RequestID, out)
+	s.emitEvent(ctx, "config_changed", map[string]any{
+		"store": p.Store, "scope": storeScope(p.Store), "revision": after["revision"],
+		"source": "desktop", "writeTarget": target, "writeRevision": writeRevision,
+	})
 }
 
 // pushSessionSnapshot emits the sections that changed, as gentle-pi's feed does.
@@ -1591,6 +1590,7 @@ func (s *rpcState) handleSubscriptionUsage(ctx sdk.Context, req request, op stri
 		"note": "No subscription usage provider is available in this session", "limits": []any{},
 		"providers": []map[string]any{entry},
 	})
+	s.emitEvent(ctx, "rate_limit", map[string]any{"source": "refresh", "snapshots": []any{}})
 }
 
 // ── agent definitions ────────────────────────────────────────────────────────
