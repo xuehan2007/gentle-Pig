@@ -142,6 +142,13 @@ func loadAgent(f definitionFile, source AgentSource, priority int) (*AgentConfig
 	if fm.Has("model") {
 		a.Model = fm.Get("model")
 	}
+	if fm.Has("fallbackModels") || fm.Has("fallback_models") {
+		key := "fallbackModels"
+		if !fm.Has(key) {
+			key = "fallback_models"
+		}
+		a.FallbackModels = parseFallbackList(ParseFrontmatterList(optional(fm, key)))
+	}
 	if fm.Has("thinking") {
 		if fm.Get("thinking") == "false" {
 			a.Thinking = false

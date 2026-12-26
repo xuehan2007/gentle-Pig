@@ -24,4 +24,7 @@ extensions:
     tools: [subagent]
   - name: sol-pig
     origins: [local:./extensions/sol-pig]
+  - name: penro-loop-pig
+    origins: [local:./extensions/penro-loop-pig]
+    tools: [penro_context]
   - name: pig-mcp-adapter

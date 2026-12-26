@@ -177,6 +177,7 @@ func (s *rpcState) methods() []string {
 		"refresh_subscription_usage",
 		// profiles + definitions
 		"apply_profile",
+		"save_profile",
 		"list_agent_definitions",
 		// read by the settings screens
 		"get_telemetry",
@@ -280,6 +281,8 @@ func (s *rpcState) handle(ctx sdk.Context, req request) {
 		s.handleSubscriptionUsage(ctx, req, "refresh")
 	case "apply_profile":
 		s.handleApplyProfile(ctx, req)
+	case "save_profile":
+		s.handleSaveProfile(ctx, req)
 	case "list_agent_definitions":
 		s.handleListAgentDefinitions(ctx, req)
 	default:

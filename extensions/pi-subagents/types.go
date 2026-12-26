@@ -26,6 +26,9 @@ type AgentConfig struct {
 	PackageName string
 	Description string
 	Model       string
+	// FallbackModels are user-configured model overrides tried when this model has no usable credentials
+	// or fails before its first turn. Upstream also reads profile fallback chains; see fallback.go.
+	FallbackModels []string
 	// Thinking is nil when unset, false when the frontmatter turns thinking off, or a level string.
 	Thinking       any
 	Tools          []string

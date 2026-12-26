@@ -436,30 +436,49 @@ func runAgent(done <-chan struct{}, cwd string, a *AgentConfig, task, model stri
 	defer run.stopDeadline() // and a run that settles keeps no timer
 	st := run.addStep(a.Name, task, thinkingLevelFor(a, model))
 	depth, _ := subagentDepth(os.Getenv)
-	// The record keeps the task as the call wrote it; only the child's prompt carries the original's output-path
-	// instruction (runopts.go), as the original keeps its authoredTask apart from the effective prompt.
-	req := childRequest{Bin: pigBinary(), Args: buildChildArgs(a, model),
-		Stdin: childPrompt(injectSingleOutputInstruction(task, run.outputFile(), cwd, a)), Cwd: cwd,
-		Env: childEnv(os.Environ(), depth, a.Name)}
 	dir, id := "", ""
 	if panes == nil {
 		// a pane child pins its own session; a hidden child pins one here, so steer and resume can continue it
-		if dir = childSessionDirFor(); dir != "" {
-			var args []string
-			args, id = sessionArgs(dir)
+		dir = childSessionDirFor()
+		if dir != "" {
 			if fid := run.getForkID(); fid != "" {
 				// `context: "fork"`: the launch continues the branch forkParentSession created in dir (fork.go)
 				id = fid
-				args = []string{"--session-dir", dir, "--session-id", id}
+			} else {
+				_, id = sessionArgs(dir)
 			}
-			req.Args = append(req.Args, args...)
 		}
 	}
+	// The record keeps the task as the call wrote it; only the child's prompt carries the original's output-path
+	// instruction (runopts.go), as the original keeps its authoredTask apart from the effective prompt.
+	makeReq := func(modelName string) childRequest {
+		req := childRequest{Bin: pigBinary(), Args: buildChildArgs(a, modelName),
+			Stdin: childPrompt(injectSingleOutputInstruction(task, run.outputFile(), cwd, a)), Cwd: cwd,
+			Env: childEnv(os.Environ(), depth, a.Name)}
+		if dir != "" {
+			req.Args = append(req.Args, "--session-dir", dir, "--session-id", id)
+		}
+		return req
+	}
+	primary := effectiveModel(a, model)
+	candidates := resolveFallbackCandidates(a, primary)
+	usable := func(m string) bool { return modelUsableIn(agentDir(), m) }
+	chosen, remaining := pickInitialModel(primary, candidates, usable)
+	req := makeReq(chosen)
 	run.setLaunch(req, dir, id)
 	merged, stop := eitherDone(done, run.currentDone())
 	defer stop()
 	run.beginSteerPump() // this goroutine owns the run's turns
 	out, err := runStep(merged, run, st, req, panes)
+	// A child whose model has no credentials (or fails with an auth/quota
+	// error before producing output) moves to the next configured fallback.
+	for err != nil && panes == nil && len(remaining) > 0 && fallbackWorthy(err, out) {
+		next := remaining[0]
+		remaining = remaining[1:]
+		req = makeReq(next)
+		run.setLaunch(req, dir, id)
+		out, err = runStep(merged, run, st, req, panes)
+	}
 	drainSteers(run) // queued steer messages run as further turns; the run settles there
 	return out, st, err
 }
@@ -467,7 +486,8 @@ func runAgent(done <-chan struct{}, cwd string, a *AgentConfig, task, model stri
 // runStep holds a child slot for one step and records its outcome.
 func runStep(done <-chan struct{}, run *runRecord, st *stepRecord, req childRequest, panes paneRunner) (string, error) {
 	req.OnOutput, req.OnSession = st.touchLive, st.pinSession
-	if _, dir, id := run.getLaunch(); dir != "" {
+	_, dir, id := run.getLaunch()
+	if dir != "" {
 		st.pinSession(dir, id) // hidden children pin here; a pane child pins through OnSession
 	}
 	select {
@@ -485,6 +505,17 @@ func runStep(done <-chan struct{}, run *runRecord, st *stepRecord, req childRequ
 	st.begin()
 	fleet.changed()
 	defer fleet.changed()
+	monitor := startLoopMonitor(run, dir, id)
+	defer monitor.close()
+	if monitor != nil {
+		previousOutput := req.OnOutput
+		req.OnOutput = func(stdout string) {
+			monitor.touch()
+			if previousOutput != nil {
+				previousOutput(stdout)
+			}
+		}
+	}
 	outputPath := run.outputFile()
 	snapshot := captureOutputSnapshot(outputPath) // a file the child writes itself is read back, not overwritten
 	var res childResult
@@ -494,11 +525,16 @@ func runStep(done <-chan struct{}, run *runRecord, st *stepRecord, req childRequ
 	} else {
 		res, err = runChild(done, req)
 	}
+	monitor.close()
 	session := res.Session
 	if session == "" && run.sessionID != "" {
 		session = sessionFile(run.sessionDir, run.sessionID)
 	}
 	switch {
+	case errors.Is(err, errCancelled) && run.loopStopped() != "":
+		reason := run.loopStopped()
+		st.finish(stateFailed, res.Stdout, reason, session, 0)
+		return res.Stdout, errors.New(reason)
 	case errors.Is(err, errCancelled) && run.didTimeout():
 		// the run's deadline: the original's terminal timeout, not a cancellation
 		message := run.timeoutMessage()

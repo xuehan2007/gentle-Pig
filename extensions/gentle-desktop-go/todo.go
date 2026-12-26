@@ -33,6 +33,8 @@ const todoReminderAfterTurns = 4
 
 const todoReminder = "The todo plan has not been reviewed during several tool-use turns. Check whether it still matches the work performed and update tasks where needed. Do not mark work done without verification."
 
+var todoClearNextTurn bool
+
 var (
 	todoTurnsMu    sync.Mutex
 	todoTurnsSince int
@@ -90,6 +92,27 @@ func registerTodoEvents(ext *sdk.Extension) {
 		todoTurnsMu.Lock()
 		todoTurnsSince, todoReminded = 0, false
 		todoTurnsMu.Unlock()
+		// All done: the finished list clears when the next turn starts, as gentle-pi does.
+		todoMu.Lock()
+		if len(todoTasks) > 0 {
+			open := 0
+			for _, task := range todoTasks {
+				if task.Status != "done" && task.Status != "dropped" {
+					open++
+				}
+			}
+			todoClearNextTurn = open == 0
+		}
+		todoMu.Unlock()
+		return nil, nil
+	})
+	ext.OnEvent(sdk.EventMessageStart, func(_ sdk.Context, _ map[string]any) (any, error) {
+		todoMu.Lock()
+		if todoClearNextTurn {
+			todoTasks = []todoTask{}
+			todoClearNextTurn = false
+		}
+		todoMu.Unlock()
 		return nil, nil
 	})
 }

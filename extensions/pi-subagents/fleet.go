@@ -97,6 +97,7 @@ type runRecord struct {
 	sessionID       string
 	resumedFrom     string
 	noticeSent      bool // the settle notification for the current turns went out (notify.go)
+	loopReason      string // why the background loop guard stopped this run, if it did
 
 	steerMu       sync.Mutex
 	pendingSteers []string // messages queued for the run's next turns (steer without a live link, follow_up)
@@ -124,6 +125,34 @@ func (r *runRecord) rearm() {
 	defer r.ctrlMu.Unlock()
 	r.done = make(chan struct{})
 	r.terminated = false
+	r.loopReason = ""
+}
+
+// markLoop stops a background run whose loop guard fired; unlike a plain
+// cancellation the failure text names the loop.
+func (r *runRecord) markLoop(reason string) bool {
+	r.ctrlMu.Lock()
+	defer r.ctrlMu.Unlock()
+	if r.terminated {
+		return false
+	}
+	r.terminated = true
+	r.endIntent = stateFailed
+	r.loopReason = reason
+	close(r.done)
+	return true
+}
+
+func (r *runRecord) loopStopped() string {
+	r.ctrlMu.Lock()
+	defer r.ctrlMu.Unlock()
+	return r.loopReason
+}
+
+func (r *runRecord) isBackground() bool {
+	fleet.mu.Lock()
+	defer fleet.mu.Unlock()
+	return r.turnNotice == "Background task"
 }
 
 // currentDone is the run's control channel as of now.
