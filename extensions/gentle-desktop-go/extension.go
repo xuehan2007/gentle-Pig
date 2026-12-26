@@ -90,6 +90,7 @@ func Extension() *sdk.Extension {
 		})
 		state.pushAgentsUpdate(ctx)
 		state.pushSessionSnapshot(ctx, map[string]any{"activity": activitySection(), "context": contextSection(ctx)})
+		startConfigWatcher(state, ctx)
 		return nil, nil
 	})
 	// Activity follows the turn: a prompt starts work, the first text delta is
@@ -120,6 +121,12 @@ func Extension() *sdk.Extension {
 		activityIdle()
 		state.pushAgentsUpdate(ctx)
 		state.pushSessionSnapshot(ctx, map[string]any{"activity": activitySection()})
+		return nil, nil
+	})
+
+	ext.OnEvent(sdk.EventSessionShutdown, func(_ sdk.Context, _ map[string]any) (any, error) {
+		stopConfigWatcher()
+		if fdAgentsUnsub != nil { fdAgentsUnsub(); fdAgentsUnsub = nil }
 		return nil, nil
 	})
 
@@ -1590,7 +1597,7 @@ func (s *rpcState) handleSubscriptionUsage(ctx sdk.Context, req request, op stri
 		"note": "No subscription usage provider is available in this session", "limits": []any{},
 		"providers": []map[string]any{entry},
 	})
-	s.emitEvent(ctx, "rate_limit", map[string]any{"source": "refresh", "snapshots": []any{}})
+	s.emitEvent(ctx, "rate_limit", map[string]any{"source": "refresh", "snapshots": providerSnapshots()})
 }
 
 // ── agent definitions ────────────────────────────────────────────────────────

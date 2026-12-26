@@ -2,10 +2,16 @@ package gentledesktopgo
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
+	"time"
+
+	sdk "github.com/Pi-in-Go/PiG/extensions/sdk"
 )
 
 // readAgentFrontmatter extracts the fields GPUI's agent-definition lists show
@@ -123,4 +129,97 @@ func eventDataMap(data any) map[string]any {
 		return nil
 	}
 	return m
+}
+
+// configWatcher polls the config stores and telemetry file and emits the
+// external-change events GPUI listens for. Own writes also emit desktop events;
+// a duplicate external observation is harmless because GPUI re-reads.
+var watcherStop chan struct{}
+
+func startConfigWatcher(state *rpcState, ctx sdk.Context) {
+	if watcherStop != nil {
+		close(watcherStop)
+	}
+	stop := make(chan struct{})
+	watcherStop = stop
+	go func() {
+		type snap struct {
+			rev    string
+			status string
+		}
+		last := map[string]snap{}
+		lastTel := ""
+		seed := func() {
+			for _, st := range knownStores {
+				cs := configState(st)
+				last[st] = snap{fmt.Sprint(cs["revision"]), fmt.Sprint(cs["status"])}
+			}
+			raw, _ := json.Marshal(readTelemetry())
+			lastTel = string(raw)
+		}
+		seed()
+		t := time.NewTicker(2 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-t.C:
+				for _, st := range knownStores {
+					cs := configState(st)
+					cur := snap{fmt.Sprint(cs["revision"]), fmt.Sprint(cs["status"])}
+					if prev, ok := last[st]; ok && prev != cur {
+						last[st] = cur
+						state.emitEvent(ctx, "config_changed", map[string]any{
+							"store": st, "scope": storeScope(st), "revision": cur.rev,
+							"source": "external", "status": cur.status,
+						})
+					} else {
+						last[st] = cur
+					}
+				}
+				tel := readTelemetry()
+				raw, _ := json.Marshal(tel)
+				if string(raw) != lastTel {
+					lastTel = string(raw)
+					state.emitEvent(ctx, "telemetry_changed", tel)
+				}
+			}
+		}
+	}()
+}
+
+func stopConfigWatcher() {
+	if watcherStop != nil {
+		close(watcherStop)
+		watcherStop = nil
+	}
+}
+
+// providerSnapshots reads the configured credentials and reports each provider
+// as an unavailable usage snapshot (no subscription endpoint is known for a
+// custom api_key provider).
+func providerSnapshots() []map[string]any {
+	path := filepath.Join(agentHome(), "auth.json")
+	raw, err := os.ReadFile(path)
+	out := []map[string]any{}
+	if err != nil {
+		return out
+	}
+	var doc map[string]any
+	if json.Unmarshal(raw, &doc) != nil {
+		return out
+	}
+	names := make([]string, 0, len(doc))
+	for name := range doc {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		out = append(out, map[string]any{
+			"provider": name, "status": "unavailable", "fetchedAt": nil, "plan": nil,
+			"refresh": "unsupported", "limits": []any{},
+		})
+	}
+	return out
 }
