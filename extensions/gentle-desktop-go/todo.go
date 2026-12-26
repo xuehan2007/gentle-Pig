@@ -78,11 +78,14 @@ func todoOtherToolDone(ctx sdk.Context) {
 }
 
 // registerTodoEvents wires the reminder to the session's tool turns.
-func registerTodoEvents(ext *sdk.Extension) {
+func registerTodoEvents(ext *sdk.Extension, state *rpcState) {
 	ext.OnEvent(sdk.EventToolExecutionEnd, func(ctx sdk.Context, data map[string]any) (any, error) {
 		name, _ := data["toolName"].(string)
 		if name == todoToolName {
 			todoToolDone()
+			if state != nil {
+				state.pushSessionSnapshot(ctx, map[string]any{"todo": todoSection()})
+			}
 			return nil, nil
 		}
 		todoOtherToolDone(ctx)
@@ -106,13 +109,18 @@ func registerTodoEvents(ext *sdk.Extension) {
 		todoMu.Unlock()
 		return nil, nil
 	})
-	ext.OnEvent(sdk.EventMessageStart, func(_ sdk.Context, _ map[string]any) (any, error) {
+	ext.OnEvent(sdk.EventMessageStart, func(ctx sdk.Context, _ map[string]any) (any, error) {
+		cleared := false
 		todoMu.Lock()
 		if todoClearNextTurn {
 			todoTasks = []todoTask{}
 			todoClearNextTurn = false
+			cleared = true
 		}
 		todoMu.Unlock()
+		if cleared && state != nil {
+			state.pushSessionSnapshot(ctx, map[string]any{"todo": todoSection()})
+		}
 		return nil, nil
 	})
 }
@@ -344,17 +352,41 @@ func todoSection() map[string]any {
 	todoMu.Lock()
 	defer todoMu.Unlock()
 	items := make([]map[string]any, 0, len(todoTasks))
-	done := 0
+	done, dropped := 0, 0
+	var current any
 	for _, t := range todoTasks {
 		if t.Status == "done" {
 			done++
 		}
-		items = append(items, map[string]any{"id": t.ID, "title": t.Title, "state": t.Status, "note": t.Note})
+		if t.Status == "dropped" {
+			dropped++
+		}
+		if t.Status == "in_progress" && current == nil {
+			current = t.Title
+		}
+		var note any
+		if t.Note != "" {
+			note = t.Note
+		}
+		items = append(items, map[string]any{"id": t.ID, "title": t.Title, "state": t.Status, "note": note})
 	}
 	return map[string]any{
 		"items":     items,
-		"progress":  map[string]any{"done": done, "total": len(todoTasks), "open": len(todoTasks) - done},
-		"current":   nil,
+		"progress":  map[string]any{"done": done, "total": len(todoTasks), "open": len(todoTasks) - done - dropped},
+		"current":   current,
 		"truncated": false,
 	}
+}
+
+// todoSectionIfAny returns the section only when there are tasks. An absent
+// section keeps GPUI's history/tool-result paths alive (the session feed's
+// null todo means "no feed list"), instead of pinning an empty list forever.
+func todoSectionIfAny() (map[string]any, bool) {
+	todoMu.Lock()
+	n := len(todoTasks)
+	todoMu.Unlock()
+	if n == 0 {
+		return nil, false
+	}
+	return todoSection(), true
 }

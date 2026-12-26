@@ -104,7 +104,7 @@ func Extension() *sdk.Extension {
 	registerAskTools(ext)
 		registerQuestionTool(ext)
 		registerTodoTool(ext)
-	registerTodoEvents(ext)
+	registerTodoEvents(ext, state)
 		registerGenuiTool(ext)
 		registerBrowserTool(ext)
 		registerScreenTool(ext)
@@ -860,6 +860,11 @@ func (s *rpcState) handleSetConfig(ctx sdk.Context, req request) {
 	s.ok(ctx, req.RequestID, out)
 }
 
+// pushSessionSnapshot emits the sections that changed, as gentle-pi's feed does.
+func (s *rpcState) pushSessionSnapshot(ctx sdk.Context, sections map[string]any) {
+	s.emitEvent(ctx, "session_snapshot", map[string]any{"sections": sections})
+}
+
 // ── snapshot ─────────────────────────────────────────────────────────────────
 
 func (s *rpcState) handleGetSnapshot(ctx sdk.Context, req request) {
@@ -882,7 +887,9 @@ func (s *rpcState) handleGetSnapshot(ctx sdk.Context, req request) {
 		}
 	}
 	if want["todo"] || len(want) == 0 {
-		session["todo"] = todoSection()
+		if sec, ok := todoSectionIfAny(); ok {
+			session["todo"] = sec
+		}
 	}
 	if want["activity"] || len(want) == 0 {
 		session["activity"] = activitySection()
@@ -896,9 +903,12 @@ func (s *rpcState) handleGetSnapshot(ctx sdk.Context, req request) {
 	if want["profiles"] {
 		session["profiles"] = nil
 	}
+	s.mu.Lock()
+	seq := s.seq
+	s.mu.Unlock()
 	s.ok(ctx, req.RequestID, map[string]any{
 		"schema":   schema,
-		"sequence": 0,
+		"sequence": seq,
 		"state": map[string]any{
 			"session": session,
 		},
