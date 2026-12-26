@@ -25,7 +25,7 @@ const (
 )
 
 func registerAskTools(ext *sdk.Extension) {
-	ext.Tool(choiceToolName, "Ask one single-select question (2-4 options); a free-text row shows unless allowCustomResponse is false.",
+	ext.Tool(choiceToolName, "Ask one single-select question (2-4 options); free-text row shows unless allowCustomResponse=false.",
 		sdk.Schema{
 			"type":                 "object",
 			"additionalProperties": false,

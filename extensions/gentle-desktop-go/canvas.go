@@ -32,7 +32,7 @@ func registerCanvasTools(ext *sdk.Extension) {
 	if inbox == "" {
 		return
 	}
-	ext.Tool("canvas_read", "Read the canvas (whiteboard) the user has open beside you: every shape back to front with its id, type, geometry, text and style, and `view`, the page area the user sees.",
+	ext.Tool("canvas_read", "Read the canvas (whiteboard) open beside you: all shapes back-to-front with id, type, geometry, text, style, and `view` (visible page area).",
 		sdk.Schema{"type": "object", "additionalProperties": false}, func(ctx sdk.Context, params map[string]any) (any, error) {
 			json, err := canvasAsk(inbox, map[string]any{"action": "read"})
 			if err != nil {
@@ -40,7 +40,7 @@ func registerCanvasTools(ext *sdk.Extension) {
 			}
 			return sdk.ToolResult{Content: json}, nil
 		})
-	ext.Tool("canvas_edit", "Add, change, move, restyle, reorder or delete shapes on the canvas the user has open beside you, as one undoable step.",
+	ext.Tool("canvas_edit", "Add/change/move/restyle/reorder/delete shapes on the canvas beside you in one undoable step.",
 		sdk.Schema{
 			"type":                 "object",
 			"additionalProperties": false,
@@ -62,7 +62,7 @@ func registerCanvasTools(ext *sdk.Extension) {
 			}
 			return sdk.ToolResult{Content: json}, nil
 		})
-	ext.Tool("canvas_shot", "See part of the canvas as a picture (shapes on the page color, no grid or selection): what the user sees (default), all of it, or a page area {x, y, w, h}.",
+	ext.Tool("canvas_shot", "See part of the canvas as a picture (shape colors only, no grid/selection): user's view (default), all, or page area {x,y,w,h}.",
 		sdk.Schema{
 			"type":                 "object",
 			"additionalProperties": false,

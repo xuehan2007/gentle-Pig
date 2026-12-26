@@ -464,7 +464,7 @@ func genuiScalars(next, patch map[string]any, keys []string) {
 func registerGenuiTool(ext *sdk.Extension) {
 	genuiInitMode()
 	ext.Tool(genuiTool,
-		"Show an interactive UI in the user's Gentle Shell conversation (diagram, sequence, erd, state, timeline, table, form, checklist, kanban, chart, review, html page); update (spec replaces, patch merges) or close. Users can edit/use it (charts read-only); returns a state summary.",
+		"Show interactive UI in the user's Gentle Shell conversation (diagram, sequence, erd, state, timeline, table, form, checklist, kanban, chart, review, html page); update(spec replaces, patch merges)/close. Users can edit/use it (charts read-only); returns state summary.",
 		genuiParamsSchema(), genuiToolExecute)
 	ext.Command(genuiEventCommand, "Gentle Shell app: what the user did in a gentle_ui UI (sent by the app)", genuiHandleEvent)
 }

@@ -118,7 +118,7 @@ func registerTodoEvents(ext *sdk.Extension) {
 }
 
 func registerTodoTool(ext *sdk.Extension) {
-	ext.Tool(todoToolName, "Plan and track multi-step work. Use write to set the whole list, update to move one task, add for a new one, clear to reset, list to read it back.",
+	ext.Tool(todoToolName, "Plan and track multi-step work. write=set whole list, update=move one task, add=new task, clear=reset, list=read back.",
 		sdk.Schema{
 			"type":                 "object",
 			"additionalProperties": false,

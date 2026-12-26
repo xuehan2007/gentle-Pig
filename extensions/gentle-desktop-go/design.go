@@ -528,7 +528,7 @@ func artboardFiles(m designManifest) []string {
 }
 
 func registerDesignTools(ext *sdk.Extension) {
-	ext.Tool(designCommentsToolName, "List open canvas comments (design/<slug>/comments.json) or mark them resolved with a one-line note shown on the canvas.",
+	ext.Tool(designCommentsToolName, "List open canvas comments (design/<slug>/comments.json) or mark resolved with a one-line note shown on the canvas.",
 		sdk.Schema{
 			"type":                 "object",
 			"additionalProperties": false,
@@ -668,7 +668,7 @@ func registerDesignTools(ext *sdk.Extension) {
 			return sdk.ToolResult{Content: strings.Join(lines, "\n"), Details: map[string]any{"comments": found}}, nil
 		})
 
-	ext.Tool(designToolName, "Drive the gentle-design canvas. list (call first): design sources, whether design/system.md is stale, designs/artboards, canvas URL. open (slug?, default latest) or refresh; stop; implement (target <slug>/<artboard>): returns handoff instructions and records the chosen artboard; handoff (status in_progress|implemented, previewUrl?, part?): reports progress on the artboard, or with part on that part only. Briefs and the design-system sync follow the gentle-design skill.",
+	ext.Tool(designToolName, "Drive the gentle-design canvas. list (call first): design sources, design/system.md stale state, designs/artboards, canvas URL. open (slug?, default latest) or refresh; stop; implement (target <slug>/<artboard>): returns handoff instructions + records chosen artboard; handoff (status in_progress|implemented, previewUrl?, part?): progress on artboard or one part only. Briefs/design-system sync follow the gentle-design skill.",
 		sdk.Schema{
 			"type":                 "object",
 			"additionalProperties": false,

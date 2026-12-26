@@ -53,7 +53,7 @@ func genuiRunApp(flag string, op map[string]any, maxBuffer int) (map[string]any,
 
 func registerBrowserTool(ext *sdk.Extension) {
 	ext.Tool("browser",
-		"Drive a web page in the Gentle Shell app's browser, watched by the user. ops: open {url, name?, profile?, hidden?}; tabs; snapshot {tab, textOnly?, root?, nodes?} (outline with refs e12); click/hover/focus/check/uncheck {tab, target}; fill {tab, target, text}; type {tab, target?, text}; select {tab, target, text}; press {tab, text}; scroll {tab, target?, dy?}; wait {tab, target, gone?, timeout?}; goto {tab, url}; back/forward/reload/state {tab}; eval {tab, js}; screenshot {tab}; pick {tab}; release {tab}; close {tab}. target: ref e12, text/<text>, aria/[role/]<name>, xpath/<path> or CSS.",
+		"Drive a web page in the Gentle Shell app's browser, watched by the user. ops: open{url,name?,profile?,hidden?}; tabs; snapshot{tab,textOnly?,root?,nodes?} (outline with refs e12); click/hover/focus/check/uncheck{tab,target}; fill{tab,target,text}; type{tab,target?,text}; select{tab,target,text}; press{tab,text}; scroll{tab,target?,dy?}; wait{tab,target,gone?,timeout?}; goto{tab,url}; back/forward/reload/state{tab}; eval{tab,js}; screenshot{tab}; pick{tab}; release{tab}; close{tab}. target: ref e12, text/<text>, aria/[role/]<name>, xpath/<path> or CSS.",
 		sdk.Schema{
 			"type":                 "object",
 			"additionalProperties": false,
@@ -131,7 +131,7 @@ var screenOps = []string{"launch", "windows", "screenshot", "click", "type", "ke
 
 func registerScreenTool(ext *sdk.Extension) {
 	ext.Tool("screen",
-		"Launch a desktop app, look at its windows and use it. ops: launch {command:[program,...args], app?, cwd?, wait?}; windows {app?, pid?}; screenshot {window|app|pid}; click {window,x,y,button?,count?}; type {window,text,per_key?}; key {window,keys}; scroll {window,dy,x?,y?}; quit {pid}. Input only reaches apps launched here.",
+		"Launch a desktop app, look at its windows and use it. ops: launch{command:[program,...args],app?,cwd?,wait?}; windows{app?,pid?}; screenshot{window|app|pid}; click{window,x,y,button?,count?}; type{window,text,per_key?}; key{window,keys}; scroll{window,dy,x?,y?}; quit{pid}. Input only reaches apps launched here.",
 		sdk.Schema{
 			"type":                 "object",
 			"additionalProperties": false,

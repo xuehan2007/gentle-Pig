@@ -61,7 +61,7 @@ func guideStepIndex(id string) int {
 }
 
 func registerGuideTool(ext *sdk.Extension) {
-	ext.Tool(guideToolName, "Show the Gentle Shell guided tour, one step at a time.",
+	ext.Tool(guideToolName, "Show the Gentle Shell guided tour, step by step.",
 		sdk.Schema{
 			"type":                 "object",
 			"additionalProperties": false,
