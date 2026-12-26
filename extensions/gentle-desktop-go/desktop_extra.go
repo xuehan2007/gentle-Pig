@@ -3,6 +3,7 @@ package gentledesktopgo
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -246,36 +247,43 @@ func shellVersion() string {
 }
 
 func (s *rpcState) handleGetUpdateStatus(ctx sdk.Context, req request) {
-	// No lookup is run here (offline by default): every state is `unknown`
-	// unless the version was given; GPUI shows "unknown" rather than claiming
-	// up to date.
+	var p struct { Refresh bool `json:"refresh"` }
+	_ = json.Unmarshal(req.Params, &p)
 	now := time.Now().UTC().Format(time.RFC3339)
 	shell := shellVersion()
+	latest := ""
+	checkedAt := any(nil)
+	if p.Refresh && os.Getenv("PI_OFFLINE") == "" {
+		client := &http.Client{Timeout: 6 * time.Second}
+		req2, _ := http.NewRequest("GET", "https://api.github.com/repos/xuehan2007/gentle-shell-gpui-zh/releases/latest", nil)
+		req2.Header.Set("Accept", "application/vnd.github+json")
+		if resp, err := client.Do(req2); err == nil {
+			defer resp.Body.Close()
+			if resp.StatusCode == 200 {
+				var rel struct { TagName string `json:"tag_name"` }
+				if json.NewDecoder(resp.Body).Decode(&rel) == nil && strings.TrimSpace(rel.TagName) != "" {
+					latest = strings.TrimSpace(rel.TagName)
+					checkedAt = now
+				}
+			}
+		}
+	}
+	state := "unknown"
+	if latest != "" && shell != "" {
+		trim := func(v string) string { return strings.TrimPrefix(strings.TrimSpace(v), "v") }
+		if trim(latest) == trim(shell) {
+			state = "up_to_date"
+		} else {
+			state = "update_available"
+		}
+	}
+	var latestVal any
+	if latest != "" { latestVal = latest }
 	s.ok(ctx, req.RequestID, map[string]any{
-		"refreshed": false,
-		"offline":   true,
-		"gentleShell": map[string]any{
-			"current":   shell,
-			"latest":    nil,
-			"channel":   "unknown",
-			"state":     "unknown",
-			"command":   nil,
-			"checkedAt": nil,
-		},
-		"pi": map[string]any{
-			"current":   nil,
-			"latest":    nil,
-			"state":     "unknown",
-			"command":   "pi update",
-			"checkedAt": nil,
-		},
-		"packages": map[string]any{
-			"available": false,
-			"items":     []any{},
-			"truncated": false,
-			"command":   "pig update --extensions",
-			"checkedAt": nil,
-		},
+		"refreshed": p.Refresh, "offline": os.Getenv("PI_OFFLINE") != "",
+		"gentleShell": map[string]any{"current": shell, "latest": latestVal, "channel": "release", "state": state, "command": "launcher update", "checkedAt": checkedAt},
+		"pi": map[string]any{"current": nil, "latest": nil, "state": "unknown", "command": "pi update", "checkedAt": nil},
+		"packages": map[string]any{"available": false, "items": []any{}, "truncated": false, "command": "pig update --extensions", "checkedAt": nil},
 	})
 	_ = now
 }

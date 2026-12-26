@@ -231,7 +231,7 @@ func (s *rpcState) methods() []string {
 }
 
 func (s *rpcState) events() []string {
-	return []string{"session_snapshot", "agents_update", "jobs_update", "permission_mode_changed", "profile_applied", "review_mode_changed", "profile_binding_changed"}
+	return []string{"session_snapshot", "agents_update", "jobs_update", "permission_mode_changed", "profile_applied", "review_mode_changed", "profile_binding_changed", "design_canvas"}
 }
 
 func (s *rpcState) handle(ctx sdk.Context, req request) {

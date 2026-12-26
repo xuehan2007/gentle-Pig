@@ -689,6 +689,7 @@ func registerDesignTools(ext *sdk.Extension) {
 			switch action {
 			case "stop":
 				stopped := stopDesignCanvas()
+				emitDesignCanvas(ctx, "stop")
 				msg := "No design canvas is running."
 				if stopped {
 					msg = "Design canvas stopped."
@@ -706,6 +707,7 @@ func registerDesignTools(ext *sdk.Extension) {
 				if err != nil {
 					return nil, err
 				}
+				emitDesignCanvas(ctx, "open")
 				return sdk.ToolResult{Content: "Design canvas running at " + u, Details: map[string]any{"url": u, "opened": true}}, nil
 			case "handoff":
 				status, _ := params["status"].(string)
@@ -860,4 +862,49 @@ func pluralS(n int) string {
 		return ""
 	}
 	return "s"
+}
+
+
+// emitDesignCanvas reports the canvas transition to GPUI (design_canvas event).
+func emitDesignCanvas(ctx sdk.Context, transition string) {
+	if desktopState == nil {
+		return
+	}
+	designCanvas.Lock()
+	running := designCanvas.srv != nil
+	slug := designCanvas.slug
+	url := designCanvas.url
+	designCanvas.Unlock()
+	data := map[string]any{"transition": transition, "running": running, "slug": nil, "connectedClients": 0}
+	if slug != "" {
+		data["slug"] = slug
+	}
+	if url != "" && transition != "stop" {
+		data["url"] = url
+	}
+	designs := []map[string]any{}
+	if entries, err := os.ReadDir(designRoot(ctx.Cwd())); err == nil {
+		for _, ent := range entries {
+			if !ent.IsDir() || !designSlugPattern.MatchString(ent.Name()) {
+				continue
+			}
+			mp := filepath.Join(designRoot(ctx.Cwd()), ent.Name(), designManifestFile)
+			info, err := os.Stat(mp)
+			if err != nil {
+				continue
+			}
+			title := ent.Name()
+			if raw, err := os.ReadFile(mp); err == nil {
+				var v map[string]any
+				if json.Unmarshal(raw, &v) == nil {
+					if t, ok := v["title"].(string); ok && strings.TrimSpace(t) != "" {
+						title = strings.TrimSpace(t)
+					}
+				}
+			}
+			designs = append(designs, map[string]any{"slug": ent.Name(), "title": title, "mtime": float64(info.ModTime().UnixMilli())})
+		}
+	}
+	data["designs"] = designs
+	desktopState.emitEvent(ctx, "design_canvas", data)
 }
