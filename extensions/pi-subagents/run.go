@@ -213,6 +213,13 @@ func pigBinary() string {
 		if c := filepath.Join(filepath.Dir(self), "pig"); fileExists(c) {
 			return c
 		}
+		// The fused gentle-Pig binary is itself the PiG host: children run it.
+		if strings.EqualFold(filepath.Base(self), "gentle-Pig.exe") || strings.EqualFold(filepath.Base(self), "gentle-Pig") {
+			return self
+		}
+	}
+	if b := strings.TrimSpace(os.Getenv("GENTLE_SHELL_BIN")); b != "" && fileExists(b) && strings.HasSuffix(strings.ToLower(b), ".exe") {
+		return b
 	}
 	if p, err := exec.LookPath("pig"); err == nil {
 		return p
