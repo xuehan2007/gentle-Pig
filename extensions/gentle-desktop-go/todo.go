@@ -522,6 +522,17 @@ func sendTodoState(ctx sdk.Context) {
 		lines = append(lines, itoa(i+1)+". ["+task.Status+"] "+task.Title+note)
 	}
 	todoMu.Unlock()
+	if sid, err := ctx.GetSessionID(); err == nil {
+		todoMu.Lock()
+		done, total := 0, len(todoTasks)
+		var current any
+		for _, task := range todoTasks {
+			if task.Status == "done" { done++ }
+			if task.Status == "in_progress" && current == nil { current = task.Title }
+		}
+		todoMu.Unlock()
+		_ = ctx.Events().Emit("gentle-pi:todo:progress", map[string]any{"sessionId": sid, "done": done, "total": total, "current": current})
+	}
 	content := "Current todo list: no open tasks."
 	if open > 0 { content = "Current todo list:\n" + strings.Join(lines, "\n") }
 	off := false

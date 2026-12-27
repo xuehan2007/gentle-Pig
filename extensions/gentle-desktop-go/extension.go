@@ -110,7 +110,8 @@ func Extension() *sdk.Extension {
 		state.pushSessionSnapshot(ctx, map[string]any{"activity": activitySection()})
 		return nil, nil
 	})
-	ext.OnEvent(sdk.EventToolExecutionStart, func(ctx sdk.Context, _ map[string]any) (any, error) {
+	ext.OnEvent(sdk.EventToolExecutionStart, func(ctx sdk.Context, data map[string]any) (any, error) {
+		if n, _ := data["toolName"].(string); n != "" { lastToolName = n }
 		activityWorking()
 		state.pushSessionSnapshot(ctx, map[string]any{"activity": activitySection()})
 		return nil, nil
@@ -124,6 +125,7 @@ func Extension() *sdk.Extension {
 	})
 	ext.OnEvent(sdk.EventAgentEnd, func(ctx sdk.Context, _ map[string]any) (any, error) {
 		activityIdle()
+		lastToolName = ""
 		state.pushAgentsUpdate(ctx)
 		state.pushSessionSnapshot(ctx, map[string]any{"activity": activitySection()})
 		return nil, nil

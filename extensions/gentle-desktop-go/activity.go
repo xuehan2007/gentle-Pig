@@ -14,6 +14,7 @@ type sessionActivity struct {
 }
 
 var activity = &sessionActivity{state: "idle"}
+var lastToolName string
 
 func (a *sessionActivity) set(state string, streaming bool) {
 	a.mu.Lock()
@@ -51,6 +52,19 @@ func activitySection() map[string]any {
 		label = "Stopped"
 	}
 	var phaseLabels, blockedLabel any
+	var phase any
+	switch lastToolName {
+	case "todo":
+		phase, phaseLabels = "planning", "planning…"
+	case "edit", "write", "apply_patch":
+		phase, phaseLabels = "implementing", "implementing…"
+	case "subagent_run":
+		phase, phaseLabels = "checking", "checking…"
+	case "read", "grep", "find", "ls", "web_access", "web_enable", "source_check", "fetch_content":
+		phase, phaseLabels = "exploring", "exploring…"
+	case "bash", "bash_background", "screen", "browser":
+		phase, phaseLabels = "working", "working…"
+	}
 	if activity.blockedText != "" {
 		blockedLabel = activity.blockedText
 		phaseLabels = activity.blockedText
@@ -65,7 +79,7 @@ func activitySection() map[string]any {
 	}
 	return map[string]any{
 		"state": activity.state, "streaming": activity.streaming,
-		"phase": nil, "phaseLabel": phaseLabels, "blockedLabel": blockedLabel,
+		"phase": phase, "phaseLabel": phaseLabels, "blockedLabel": blockedLabel,
 		"agents": agents, "jobs": 0, "label": label,
 	}
 }

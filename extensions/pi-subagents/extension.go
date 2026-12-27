@@ -429,7 +429,7 @@ func runOne(ctx sdk.Context, params map[string]any) (any, error) {
 	run.setLaunchOptions(timeoutMs, checkpointMs, outputPath) // the child's prompt gets the output instruction (run.go)
 	if async {
 		startAsyncRunOn(run, cwd, a, task, model)
-		details := map[string]any{"mode": "single", "results": []any{}, "asyncId": run.id}
+		details := map[string]any{"mode": "single", "results": []any{}, "asyncId": run.id, "gentleAgents": map[string]any{"agent": a.Name, "taskId": run.id, "status": "running"}}
 		if includeProgress {
 			details["progress"] = []any{detachedProgressRecord(a, task, model)}
 		}
