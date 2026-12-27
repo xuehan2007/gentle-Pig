@@ -68,6 +68,8 @@ type Settings struct {
 	CutFailed      bool
 	FailedMin      int
 	ExplicitKeep   bool
+	// StatusBar shows the penro-loops status line as an extension status by default (GPUI folds it into the ⓘ chip).
+	StatusBar      bool
 }
 
 // DefaultSettings returns the requested defaults: 30 min style thresholds akin
@@ -87,6 +89,7 @@ func DefaultSettings() Settings {
 		KeepRounds:       3,
 		ChunkMin:         1000,
 		FailedMin:        4000,
+		StatusBar:        false,
 	}
 }
 

@@ -72,7 +72,8 @@ type sessionState struct {
 	growthBase     int
 	economySkipped int
 	economyLast    bool
-	showStatus     bool
+	showStatus        bool
+	showStatusDefault bool
 
 	ingressCount int
 	ingressLast  int
@@ -305,14 +306,22 @@ func (p *plugin) state(ctx sdk.Context) *sessionState {
 	if st := p.sessions[sid]; st != nil {
 		return st
 	}
+	envStatus := strings.ToLower(strings.TrimSpace(os.Getenv("PENRO_PIG_STATUS")))
+	showDefault := false
+	if strings.TrimSpace(os.Getenv("PENRO_PIG_STATUS")) != "" {
+		showDefault = !isOff(envStatus)
+	} else {
+		showDefault = p.settings.StatusBar
+	}
 	st := &sessionState{
-		id:         sid,
-		archive:    NewArchive(p.root, sid),
-		cache:      newPlanCache(),
-		enabled:    true,
-		lean:       p.settings.Lean,
-		showStatus: !isOff(os.Getenv("PENRO_PIG_STATUS")),
-		cutIDs:     map[string]bool{},
+		id:                 sid,
+		archive:            NewArchive(p.root, sid),
+		cache:              newPlanCache(),
+		enabled:            true,
+		lean:               p.settings.Lean,
+		showStatus:         showDefault,
+		showStatusDefault:  showDefault,
+		cutIDs:             map[string]bool{},
 	}
 	restoreSession(st)
 	p.sessions[sid] = st
