@@ -554,11 +554,15 @@ func agentsFromSidecar(sc *subagentSidecar) []map[string]any {
 }
 
 // mergeSidecarAgents appends pi-subagents runs to the list from the durable
-// task files, so the Agents panel shows both.
+// task files, so the Agents panel shows both. Like gentle-pi's
+// selectDesktopAgents it lists active tasks first, then recent finished ones,
+// capped at 50 — a finished subagent stays visible for the session (it is not
+// cleared next turn the way the todo list is), but the list never grows with
+// the lifetime of the process.
 func mergeSidecarAgents(base []map[string]any) []map[string]any {
 	sc := subagentSidecarFor()
 	if sc == nil {
-		return base
+		return capAgentList(base)
 	}
 	seen := map[string]bool{}
 	for _, a := range base {
@@ -571,7 +575,27 @@ func mergeSidecarAgents(base []map[string]any) []map[string]any {
 			base = append(base, a)
 		}
 	}
-	return base
+	return capAgentList(base)
+}
+
+// capAgentList keeps active agents (recency order) then finished ones, at most
+// 50 total, matching gentle-pi's DESKTOP_AGENTS_LIST_LIMIT.
+func capAgentList(agents []map[string]any) []map[string]any {
+	const limit = 50
+	var active, finished []map[string]any
+	for _, a := range agents {
+		switch a["status"] {
+		case "running", "queued", "waiting", "starting", "writing":
+			active = append(active, a)
+		default:
+			finished = append(finished, a)
+		}
+	}
+	out := append(active, finished...)
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out
 }
 
 // threadItemFromContent extracts text from a tool result content field.
