@@ -371,6 +371,7 @@ func runOne(ctx sdk.Context, params map[string]any) (any, error) {
 		return nil, sdk.NewToolError(err.Error())
 	}
 	withDefaults := defaults.apply(*a)
+	withDefaults = applyProfileOverride(withDefaults)
 	a = &withDefaults
 	requested, _ := params["cwd"].(string)
 	cwd, err := resolveRunCwd(ctx.Cwd(), requested)

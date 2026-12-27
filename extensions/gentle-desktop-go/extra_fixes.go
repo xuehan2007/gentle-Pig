@@ -3,6 +3,7 @@ package gentledesktopgo
 import (
 	"encoding/json"
 	"fmt"
+	"sync"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -134,7 +135,26 @@ func eventDataMap(data any) map[string]any {
 // configWatcher polls the config stores and telemetry file and emits the
 // external-change events GPUI listens for. Own writes also emit desktop events;
 // a duplicate external observation is harmless because GPUI re-reads.
-var watcherStop chan struct{}
+var (
+	watcherStop chan struct{}
+	watchMu     sync.Mutex
+	watchSnaps  = map[string]string{}
+	watchTel    string
+)
+
+func rememberWatcherState(store string) {
+	cs := configState(store)
+	watchMu.Lock()
+	watchSnaps[store] = fmt.Sprint(cs["revision"], "|", cs["status"])
+	watchMu.Unlock()
+}
+
+func rememberWatcherTelemetry() {
+	raw, _ := json.Marshal(readTelemetry())
+	watchMu.Lock()
+	watchTel = string(raw)
+	watchMu.Unlock()
+}
 
 func startConfigWatcher(state *rpcState, ctx sdk.Context) {
 	if watcherStop != nil {
@@ -143,19 +163,15 @@ func startConfigWatcher(state *rpcState, ctx sdk.Context) {
 	stop := make(chan struct{})
 	watcherStop = stop
 	go func() {
-		type snap struct {
-			rev    string
-			status string
-		}
-		last := map[string]snap{}
-		lastTel := ""
 		seed := func() {
+			watchMu.Lock()
 			for _, st := range knownStores {
 				cs := configState(st)
-				last[st] = snap{fmt.Sprint(cs["revision"]), fmt.Sprint(cs["status"])}
+				watchSnaps[st] = fmt.Sprint(cs["revision"], "|", cs["status"])
 			}
 			raw, _ := json.Marshal(readTelemetry())
-			lastTel = string(raw)
+			watchTel = string(raw)
+			watchMu.Unlock()
 		}
 		seed()
 		t := time.NewTicker(2 * time.Second)
@@ -167,22 +183,30 @@ func startConfigWatcher(state *rpcState, ctx sdk.Context) {
 			case <-t.C:
 				for _, st := range knownStores {
 					cs := configState(st)
-					cur := snap{fmt.Sprint(cs["revision"]), fmt.Sprint(cs["status"])}
-					if prev, ok := last[st]; ok && prev != cur {
-						last[st] = cur
+					cur := fmt.Sprint(cs["revision"], "|", cs["status"])
+					watchMu.Lock()
+					prev := watchSnaps[st]
+					if prev != "" && prev != cur {
+						watchSnaps[st] = cur
+						watchMu.Unlock()
 						state.emitEvent(ctx, "config_changed", map[string]any{
-							"store": st, "scope": storeScope(st), "revision": cur.rev,
-							"source": "external", "status": cur.status,
+							"store": st, "scope": storeScope(st), "revision": fmt.Sprint(cs["revision"]),
+							"source": "external", "status": fmt.Sprint(cs["status"]),
 						})
 					} else {
-						last[st] = cur
+						watchSnaps[st] = cur
+						watchMu.Unlock()
 					}
 				}
 				tel := readTelemetry()
 				raw, _ := json.Marshal(tel)
-				if string(raw) != lastTel {
-					lastTel = string(raw)
+				watchMu.Lock()
+				if string(raw) != watchTel {
+					watchTel = string(raw)
+					watchMu.Unlock()
 					state.emitEvent(ctx, "telemetry_changed", tel)
+				} else {
+					watchMu.Unlock()
 				}
 			}
 		}

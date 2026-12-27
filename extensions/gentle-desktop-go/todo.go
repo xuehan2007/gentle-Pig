@@ -36,6 +36,7 @@ const todoReminderAfterTurns = 4
 const todoReminder = "The todo plan has not been reviewed during several tool-use turns. Check whether it still matches the work performed and update tasks where needed. Do not mark work done without verification."
 
 var todoClearNextTurn bool
+var todoTurnHadTool bool
 
 var (
 	todoTurnsMu    sync.Mutex
@@ -90,7 +91,14 @@ func registerTodoEvents(ext *sdk.Extension, state *rpcState) {
 			}
 			return nil, nil
 		}
-		todoOtherToolDone(ctx)
+		todoTurnHadTool = true
+		return nil, nil
+	})
+	ext.OnEvent(sdk.EventTurnEnd, func(ctx sdk.Context, _ map[string]any) (any, error) {
+		if todoTurnHadTool {
+			todoTurnHadTool = false
+			todoOtherToolDone(ctx)
+		}
 		return nil, nil
 	})
 	ext.OnEvent(sdk.EventAgentEnd, func(_ sdk.Context, _ map[string]any) (any, error) {

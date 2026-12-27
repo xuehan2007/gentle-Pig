@@ -785,16 +785,31 @@ func shellStatus(cwd string) map[string]any {
 			routing = "invalid"
 		}
 	}
+	packageStatus := "missing"
+	if pathExists(filepath.Join(agentHome(), "gentle-Pig")) { packageStatus = "active" }
+	oddStatus := "missing"
+	if entries, err := os.ReadDir(filepath.Join(agentHome(), "agents")); err == nil && len(entries) > 0 { oddStatus = "active" }
+	delegation, review := map[string]any{"stale": 0, "userOverrides": 0, "activeAgentOverrides": 0}, map[string]any{"stale": 0, "userOverrides": 0, "activeAgentOverrides": 0}
+	if raw, err := os.ReadFile(filepath.Join(agentHome(), "gentle-ai", "managed-assets.json")); err == nil {
+		var mra struct { Assets []struct { Path string `json:"path"`; Kind string `json:"kind"` } `json:"assets"` }
+		if json.Unmarshal(raw, &mra) == nil {
+			for _, a := range mra.Assets {
+				if a.Path == "" { continue }
+				missing := 0
+				if !pathExists(filepath.Join(configHome(), a.Path)) { missing = 1 }
+				target := review
+				if strings.Contains(strings.ToLower(a.Kind+a.Path), "deleg") { target = delegation }
+				target["stale"] = target["stale"].(int) + missing
+			}
+		}
+	}
 	return map[string]any{
-		"package":  "active",
-		"odd":      "active",
+		"package":  packageStatus,
+		"odd":      oddStatus,
 		"persona":  persona,
 		"severity": "info",
 		"devBinary": map[string]any{"state": "inactive", "sha256Prefix": nil},
-		"assets": map[string]any{
-			"delegation": map[string]any{"stale": 0, "userOverrides": 0, "activeAgentOverrides": 0},
-			"review":     map[string]any{"stale": 0, "userOverrides": 0, "activeAgentOverrides": 0},
-		},
+		"assets": map[string]any{"delegation": delegation, "review": review},
 		"modelConfig": map[string]any{"global": globalModels, "routing": routing},
 	}
 }

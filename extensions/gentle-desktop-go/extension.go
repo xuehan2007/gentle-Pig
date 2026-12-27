@@ -269,7 +269,7 @@ func (s *rpcState) handle(ctx sdk.Context, req request) {
 	case "set_review_mode":
 		s.handleSetReviewMode(ctx, req)
 	case "get_profile_binding":
-		s.ok(ctx, req.RequestID, map[string]any{"kind": "follow", "profile": nil, "origin": nil})
+		s.ok(ctx, req.RequestID, profileBindingFor(ctx))
 	case "clear_profile_binding":
 		s.handleClearProfileBinding(ctx, req)
 	case "get_auth_status":
@@ -697,7 +697,7 @@ type storeDef struct {
 
 func storeScope(store string) string {
 	switch store {
-	case "models", "subagents", "persona":
+	case "models", "subagents", "persona", "mcp", "pi_settings":
 		return "global+project"
 	case "pins":
 		return "local+repo"
@@ -708,7 +708,7 @@ func storeScope(store string) string {
 
 func storeReadOnly(store string) bool {
 	switch store {
-	case "models", "subagents", "managed_assets":
+	case "models", "subagents", "managed_assets", "mcp", "pi_settings", "claude_bridge":
 		return true
 	}
 	return false
@@ -716,7 +716,7 @@ func storeReadOnly(store string) bool {
 
 func storeTargets(store string) []string {
 	switch store {
-	case "models", "subagents", "managed_assets":
+	case "models", "subagents", "managed_assets", "mcp", "pi_settings", "claude_bridge":
 		return nil
 	case "pins":
 		return []string{"local", "repo"}
@@ -740,6 +740,12 @@ func storeFilePath(store string) string {
 		return filepath.Join(home, "banner.json")
 	case "notifications":
 		return filepath.Join(home, "notifications.json")
+	case "mcp":
+		return filepath.Join(agentHome(), "mcp.json")
+	case "pi_settings":
+		return filepath.Join(agentHome(), "settings.json")
+	case "claude_bridge":
+		return filepath.Join(home, "claude-bridge.json")
 	default:
 		return ""
 	}
@@ -748,6 +754,7 @@ func storeFilePath(store string) string {
 var knownStores = []string{
 	"profiles", "models", "profile_fallbacks", "subagents", "pins",
 	"managed_assets", "persona", "banner", "notifications",
+	"mcp", "pi_settings", "claude_bridge",
 }
 
 func isKnownStore(s string) bool {
@@ -793,7 +800,32 @@ func configState(store string) map[string]any {
 		"revision": revision, "layers": layers,
 	}
 	if status == "ok" || store == "pins" {
-		out["value"] = value
+		switch store {
+		case "mcp":
+			servers := []map[string]any{}
+			if raw, ok := value["mcpServers"].(map[string]any); ok {
+				for name, v := range raw {
+					m, _ := v.(map[string]any)
+					en := true
+					if b, ok := m["enabled"].(bool); ok { en = b }
+					transport := "stdio"
+					if _, ok := m["url"]; ok { transport = "http" }
+					servers = append(servers, map[string]any{"name": name, "transport": transport, "enabled": en})
+				}
+			}
+			out["value"] = map[string]any{"servers": servers, "truncated": false, "omitted": 0}
+		case "pi_settings":
+			out["value"] = map[string]any{
+				"defaultProvider": value["defaultProvider"], "defaultModel": value["defaultModel"],
+				"defaultThinkingLevel": value["defaultThinkingLevel"], "enabledModels": []any{}, "extensions": []any{}, "truncated": false,
+			}
+		case "claude_bridge":
+			plan := any(nil)
+			if p, ok := value["provider"].(map[string]any); ok { plan = p["plan"] }
+			out["value"] = map[string]any{"plan": plan}
+		default:
+			out["value"] = value
+		}
 	}
 	if !ro {
 		ts := []map[string]any{}
@@ -909,6 +941,7 @@ func (s *rpcState) handleSetConfig(ctx sdk.Context, req request) {
 		"store": p.Store, "scope": storeScope(p.Store), "revision": after["revision"],
 		"source": "desktop", "writeTarget": target, "writeRevision": writeRevision,
 	})
+	rememberWatcherState(p.Store)
 }
 
 // pushSessionSnapshot emits the sections that changed, as gentle-pi's feed does.
@@ -1704,6 +1737,7 @@ func (s *rpcState) handleApplyProfile(ctx sdk.Context, req request) {
 			_ = os.WriteFile(path, append(b, '\n'), 0o600)
 		}
 	}
+	s.bindProfileForSession(ctx, name)
 	s.ok(ctx, req.RequestID, map[string]any{"profile": name, "mode": mode, "status": "applied", "notes": []any{}})
 	s.emitEvent(ctx, "profile_applied", map[string]any{"profile": name, "mode": mode, "source": "desktop"})
 }

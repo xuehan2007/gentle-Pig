@@ -155,11 +155,25 @@ func (s *rpcState) handleClearProfileBinding(ctx sdk.Context, req request) {
 		s.fail(ctx, req.RequestID, "invalid_request", "Invalid profile binding parameters")
 		return
 	}
-	binding := map[string]any{"kind": "follow", "profile": nil, "origin": nil}
+	changed := false
+	if sid, _ := ctx.GetSessionID(); sid != "" {
+		p := filepath.Join(configHome(), "session-profiles.json")
+		var m map[string]string
+		if raw, err := os.ReadFile(p); err == nil && json.Unmarshal(raw, &m) == nil {
+			if _, ok := m[sid]; ok {
+				delete(m, sid)
+				if b, err := json.MarshalIndent(m, "", "  "); err == nil {
+					_ = os.WriteFile(p, append(b, '\n'), 0o600)
+				}
+				changed = true
+			}
+		}
+	}
+	status := "unchanged"
+	if changed { status = "cleared" }
 	s.ok(ctx, req.RequestID, map[string]any{
-		"status":  "unchanged",
-		"changed": false,
-		"binding": binding,
+		"status": status, "changed": changed,
+		"binding": map[string]any{"kind": "follow", "profile": nil, "origin": nil},
 	})
 	s.emitEvent(ctx, "profile_binding_changed", map[string]any{"kind": "follow", "profile": nil, "origin": nil, "source": "desktop"})
 }
@@ -204,4 +218,36 @@ func isEmptyParams(raw json.RawMessage) bool {
 		return false
 	}
 	return len(m) == 0
+}
+
+func profileBindingFor(ctx sdk.Context) map[string]any {
+	sid, _ := ctx.GetSessionID()
+	if sid != "" {
+		if raw, err := os.ReadFile(filepath.Join(configHome(), "session-profiles.json")); err == nil {
+			var m map[string]string
+			if json.Unmarshal(raw, &m) == nil {
+				if name := m[sid]; name != "" {
+					return map[string]any{"kind": "explicit", "profile": name, "origin": "session"}
+				}
+			}
+		}
+	}
+	return map[string]any{"kind": "follow", "profile": nil, "origin": nil}
+}
+
+func (s *rpcState) bindProfileForSession(ctx sdk.Context, name string) {
+	sid, _ := ctx.GetSessionID()
+	if sid == "" {
+		return
+	}
+	p := filepath.Join(configHome(), "session-profiles.json")
+	m := map[string]string{}
+	if raw, err := os.ReadFile(p); err == nil {
+		_ = json.Unmarshal(raw, &m)
+	}
+	m[sid] = name
+	if b, err := json.MarshalIndent(m, "", "  "); err == nil {
+		_ = os.MkdirAll(filepath.Dir(p), 0o755)
+		_ = os.WriteFile(p, append(b, '\n'), 0o600)
+	}
 }
