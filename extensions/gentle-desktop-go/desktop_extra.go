@@ -384,8 +384,9 @@ type subagentSidecar struct {
 	Runs    []subagentSidecarRun `json:"runs"`
 }
 
-// subagentSidecarFor finds the sidecar of the session this process runs: the
-// session file's directory and stem come from the `--session` argument.
+// subagentSidecarFor finds the sidecar of the session this process runs. The
+// sidecar is named after the session id (pi-subagents' sidecarPath), while the
+// session file may carry a timestamp prefix: `<time>_<sessionId>.jsonl`.
 func subagentSidecarFor() *subagentSidecar {
 	sessionFile := sessionFilePath()
 	if sessionFile == "" {
@@ -393,16 +394,46 @@ func subagentSidecarFor() *subagentSidecar {
 	}
 	dir := filepath.Dir(sessionFile)
 	stem := strings.TrimSuffix(filepath.Base(sessionFile), filepath.Ext(sessionFile))
-	path := filepath.Join(dir, stem+".subagents.json")
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return nil
+	var candidates []string
+	add := func(id string) {
+		if id == "" {
+			return
+		}
+		p := filepath.Join(dir, id+".subagents.json")
+		for _, c := range candidates {
+			if c == p {
+				return
+			}
+		}
+		candidates = append(candidates, p)
 	}
-	var sc subagentSidecar
-	if json.Unmarshal(raw, &sc) != nil {
-		return nil
+	if idx := strings.LastIndex(stem, "_"); idx >= 0 && idx+1 < len(stem) {
+		add(stem[idx+1:])
 	}
-	return &sc
+	add(stem)
+	// The session record on disk names the id directly.
+	if f, err := os.Open(sessionFile); err == nil {
+		buf := make([]byte, 512)
+		n, _ := f.Read(buf)
+		f.Close()
+		var rec struct{ ID string `json:"id"` }
+		line := strings.SplitN(string(buf[:n]), "\n", 2)[0]
+		if json.Unmarshal([]byte(line), &rec) == nil {
+			add(rec.ID)
+		}
+	}
+	for _, path := range candidates {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		var sc subagentSidecar
+		if json.Unmarshal(raw, &sc) != nil {
+			continue
+		}
+		return &sc
+	}
+	return nil
 }
 
 // sessionFilePath reads the --session argument of the running pig process.
