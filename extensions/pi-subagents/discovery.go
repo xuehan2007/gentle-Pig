@@ -30,7 +30,15 @@ func homeDir() string {
 
 // agentDir is the user's agent directory: PI_CODING_AGENT_DIR (with a leading ~), else ~/.pi/agent.
 func agentDir() string {
-	configured := os.Getenv("PI_CODING_AGENT_DIR")
+	// The Gentle Shell backend sets PIG_CODING_AGENT_DIR / GENTLE_SHELL_HOME;
+	// an inherited PI_CODING_AGENT_DIR from another host (e.g. OMP) must not win.
+	configured := strings.TrimSpace(os.Getenv("PIG_CODING_AGENT_DIR"))
+	if configured == "" {
+		configured = strings.TrimSpace(os.Getenv("GENTLE_SHELL_HOME"))
+	}
+	if configured == "" {
+		configured = os.Getenv("PI_CODING_AGENT_DIR")
+	}
 	home := homeDir()
 	switch {
 	case configured == "~":

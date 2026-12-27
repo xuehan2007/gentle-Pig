@@ -354,10 +354,13 @@ func configHome() string {
 }
 
 func agentHome() string {
-	if v := os.Getenv("PI_CODING_AGENT_DIR"); v != "" {
+	if v := strings.TrimSpace(os.Getenv("PIG_CODING_AGENT_DIR")); v != "" {
 		return v
 	}
-	if v := os.Getenv("PIG_CODING_AGENT_DIR"); v != "" {
+	if v := strings.TrimSpace(os.Getenv("GENTLE_SHELL_HOME")); v != "" {
+		return v
+	}
+	if v := os.Getenv("PI_CODING_AGENT_DIR"); v != "" {
 		return v
 	}
 	home, _ := os.UserHomeDir()
