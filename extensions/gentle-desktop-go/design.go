@@ -695,6 +695,8 @@ func registerDesignTools(ext *sdk.Extension) {
 					msg = "Design canvas stopped."
 				}
 				return sdk.ToolResult{Content: msg, Details: map[string]any{"stopped": stopped}}, nil
+			case "refresh":
+				fallthrough
 			case "open":
 				slug, _ := params["slug"].(string)
 				if slug == "" {
@@ -707,7 +709,7 @@ func registerDesignTools(ext *sdk.Extension) {
 				if err != nil {
 					return nil, err
 				}
-				emitDesignCanvas(ctx, "open")
+				emitDesignCanvas(ctx, action)
 				return sdk.ToolResult{Content: "Design canvas running at " + u, Details: map[string]any{"url": u, "opened": true}}, nil
 			case "handoff":
 				status, _ := params["status"].(string)

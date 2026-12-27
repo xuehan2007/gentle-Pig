@@ -63,6 +63,7 @@ func Extension() *sdk.Extension {
 	ext := sdk.New("gentle-desktop-go")
 	state := &rpcState{}
 	desktopState = state
+	bgState = state
 
 	ext.Command(command, "Gentle Desktop RPC (Go implementation for GPUI)", func(ctx sdk.Context, args string) error {
 		req := request{}
@@ -78,6 +79,9 @@ func Extension() *sdk.Extension {
 
 	ext.OnEvent(sdk.EventSessionStart, func(ctx sdk.Context, _ map[string]any) (any, error) {
 		activityIdle()
+		bgState = state
+		bgCtx = ctx
+		bgHaveCtx = true
 		// Seed the supervision lists so the Agents panel has data at once; the
 		// lists are re-read after every agent turn too.
 		replayTodoFromSessionFile()
@@ -89,6 +93,7 @@ func Extension() *sdk.Extension {
 			return nil
 		})
 		state.pushAgentsUpdate(ctx)
+		state.pushJobsUpdate(ctx)
 		state.pushSessionSnapshot(ctx, map[string]any{"activity": activitySection(), "context": contextSection(ctx)})
 		startConfigWatcher(state, ctx)
 		return nil, nil
@@ -130,6 +135,7 @@ func Extension() *sdk.Extension {
 		return nil, nil
 	})
 
+	registerBackgroundJobTools(ext)
 	registerAskTools(ext)
 		registerQuestionTool(ext)
 		registerTodoTool(ext)
@@ -201,6 +207,10 @@ func (s *rpcState) methods() []string {
 		"list_subagents",
 		"cancel_subagent",
 		"get_subagent_thread",
+		// background jobs
+		"list_jobs",
+		"cancel_job",
+		"get_job_output",
 		// changes
 		"get_changes",
 		"get_change_diff",
@@ -233,7 +243,7 @@ func (s *rpcState) methods() []string {
 }
 
 func (s *rpcState) events() []string {
-	return []string{"session_snapshot", "agents_update", "permission_mode_changed", "profile_applied", "review_mode_changed", "profile_binding_changed", "design_canvas", "config_changed", "telemetry_changed", "rate_limit"}
+	return []string{"session_snapshot", "agents_update", "jobs_update", "permission_mode_changed", "profile_applied", "review_mode_changed", "profile_binding_changed", "design_canvas", "config_changed", "telemetry_changed", "rate_limit"}
 }
 
 func (s *rpcState) handle(ctx sdk.Context, req request) {
@@ -1378,53 +1388,48 @@ func (s *rpcState) handleListJobs(ctx sdk.Context, req request) {
 		s.fail(ctx, req.RequestID, "invalid_request", "Invalid list_jobs parameters")
 		return
 	}
-	if a, answered := askBridge(ctx, "jobs", "list", nil); answered {
-		if a.OK {
-			s.ok(ctx, req.RequestID, bridgeData(a))
-			return
-		}
-		s.bridgeFail(ctx, req, a, "jobs_unavailable", "The background jobs owner is unavailable for this session")
-		return
-	}
-	s.ok(ctx, req.RequestID, map[string]any{"jobs": []any{}})
+	s.ok(ctx, req.RequestID, map[string]any{"jobs": jobsListProjection()})
 }
 
 func (s *rpcState) handleCancelJob(ctx sdk.Context, req request) {
-	var p struct {
-		ID string `json:"id"`
-	}
+	var p struct { ID string `json:"id"` }
 	if err := json.Unmarshal(req.Params, &p); err != nil || p.ID == "" {
 		s.fail(ctx, req.RequestID, "invalid_request", "Invalid cancel_job parameters")
 		return
 	}
-	if a, answered := askBridge(ctx, "jobs", "cancel", map[string]any{"id": p.ID}); answered {
-		if a.OK {
-			s.ok(ctx, req.RequestID, bridgeData(a))
-			return
-		}
-		s.bridgeFail(ctx, req, a, "not_found", "No background job with that id in this session")
+	j := findJob(p.ID)
+	if j == nil {
+		s.fail(ctx, req.RequestID, "not_found", "No background job with that id in this session")
 		return
 	}
-	s.fail(ctx, req.RequestID, "not_found", "No background job with that id in this session")
+	bgMu.Lock()
+	changed := false
+	if j.Status == "running" {
+		if j.cancel != nil { j.cancel() }
+		changed = true
+	}
+	proj := jobProjection(j)
+	bgMu.Unlock()
+	s.ok(ctx, req.RequestID, map[string]any{"job": proj, "changed": changed})
+	bgEmitUpdate()
 }
 
 func (s *rpcState) handleGetJobOutput(ctx sdk.Context, req request) {
-	var p struct {
-		ID string `json:"id"`
-	}
+	var p struct { ID string `json:"id"` }
 	if err := json.Unmarshal(req.Params, &p); err != nil || p.ID == "" {
 		s.fail(ctx, req.RequestID, "invalid_request", "Invalid get_job_output parameters")
 		return
 	}
-	if a, answered := askBridge(ctx, "jobs", "output", map[string]any{"id": p.ID}); answered {
-		if a.OK {
-			s.ok(ctx, req.RequestID, bridgeData(a))
-			return
-		}
-		s.bridgeFail(ctx, req, a, "not_found", "No background job with that id in this session")
+	j := findJob(p.ID)
+	if j == nil {
+		s.fail(ctx, req.RequestID, "not_found", "No background job with that id in this session")
 		return
 	}
-	s.fail(ctx, req.RequestID, "not_found", "No background job with that id in this session")
+	bgMu.Lock()
+	proj := jobProjection(j)
+	bgMu.Unlock()
+	out, trunc := jobTailOutput(j)
+	s.ok(ctx, req.RequestID, map[string]any{"job": proj, "output": out, "truncated": trunc})
 }
 
 // ── uncommitted changes (git in the session's working directory) ────────────

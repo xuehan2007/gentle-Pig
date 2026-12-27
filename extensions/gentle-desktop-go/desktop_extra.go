@@ -243,6 +243,20 @@ func shellVersion() string {
 	if v := os.Getenv("GENTLE_SHELL_VERSION"); v != "" {
 		return v
 	}
+	if raw, err := os.ReadFile(filepath.Join(os.Getenv("GENTLE_SHELL_GPUI_DATA_DIR"), "running.json")); err == nil {
+		var doc struct { Version string `json:"version"` }
+		if json.Unmarshal(raw, &doc) == nil && strings.TrimSpace(doc.Version) != "" {
+			return strings.TrimSpace(doc.Version)
+		}
+	}
+	if raw, err := os.ReadFile(filepath.Join(os.Getenv("GENTLE_SHELL_GPUI_DATA_DIR"), "running.json")); err == nil {
+		home, _ := os.UserHomeDir()
+		_ = home
+		var doc struct { Version string `json:"version"` }
+		if json.Unmarshal(raw, &doc) == nil && strings.TrimSpace(doc.Version) != "" {
+			return strings.TrimSpace(doc.Version)
+		}
+	}
 	return "5.4.0"
 }
 
@@ -728,10 +742,9 @@ func agentsFromStoredTasks() []map[string]any {
 	return out
 }
 
-// pushJobsUpdate sends `jobs_update` with the jobs this extension knows: none
-// (the TS JobRegistry was the owner).
+// pushJobsUpdate sends `jobs_update` with the live background job list.
 func (s *rpcState) pushJobsUpdate(ctx sdk.Context) {
-	s.emitEvent(ctx, "jobs_update", map[string]any{"jobs": []any{}})
+	s.emitEvent(ctx, "jobs_update", map[string]any{"jobs": jobsListProjection()})
 }
 
 var _ = exec.Command
