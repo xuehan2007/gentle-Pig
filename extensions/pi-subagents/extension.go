@@ -173,7 +173,6 @@ func Extension() *sdk.Extension {
 		// The original asks git for the repository root while it starts (recovery of its worktrees); the port probes the
 		// same way and has no worktrees to recover.
 		_, _ = ctx.Exec("git", []string{"-C", ctx.Cwd(), "rev-parse", "--show-toplevel"})
-		_ = ctx.SetWidget(asyncWidget, nil)
 		// the async agents view: the registry's runs as the `subagent-async` widget rows, live while children run
 		dir := ""
 		if f, err := ctx.GetSessionFile(); err == nil && f != nil {
@@ -224,7 +223,6 @@ func Extension() *sdk.Extension {
 		fleet.restore(dir, id)
 		fleet.bindPersist(dir, id)
 		fleet.setSink(func(rows []string) {
-			_ = ctx.SetWidget(asyncWidget, rows)
 			_ = ctx.SetWidget("gentle-agents", []string{activityJSONFromRuns(fleet.snapshot(), fleetNow())})
 			_ = ctx.Events().Emit("pi-subagents:changed", map[string]any{})
 		})
@@ -260,7 +258,6 @@ func Extension() *sdk.Extension {
 			controlUnsubscribe = nil
 		}
 		fleet.setSink(nil)
-		_ = ctx.SetWidget(asyncWidget, nil)
 		_ = ctx.SetWidget("gentle-agents", nil)
 		return nil, nil
 	})
