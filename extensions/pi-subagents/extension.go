@@ -17,7 +17,6 @@ const (
 	extensionID   = "pi-subagents"
 	loaderName    = "subagents_enable"
 	subagentName  = "subagent"
-	asyncWidget   = "subagent-async"
 	promptSnippet = "For operator-requested delegation, use subagents; compose multi-child work in one workflow call."
 )
 
